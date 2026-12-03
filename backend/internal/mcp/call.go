@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -125,11 +127,30 @@ type toolDef struct {
 
 func boolPtr(b bool) *bool { return &b }
 
+// inputSchema infers In's JSON Schema in the subset strict clients accept: ChatGPT (OpenAI function calling)
+// rejects an object schema without "properties", and Gemini rejects type arrays such as ["null","string"],
+// which the inference produces for *string fields. Either one makes the client refuse the whole tool list.
+func inputSchema[In any]() *jsonschema.Schema {
+	s, err := jsonschema.For[In](nil)
+	if err != nil {
+		panic(err) // a programming error, like the SDK's own AddTool checks
+	}
+	if s.Properties == nil {
+		s.Properties = map[string]*jsonschema.Schema{} // marshalled as "properties": {}
+	}
+	for _, p := range s.Properties {
+		if i := slices.Index(p.Types, "null"); i >= 0 && len(p.Types) == 2 {
+			p.Type, p.Types = p.Types[1-i], nil // optional fields are simply omitted
+		}
+	}
+	return s
+}
+
 // addTool registers a typed tool. run returns the JSON-serialisable result object; any error becomes an MCP
 // tool error (isError) carrying the §1 code and a human message. Scope is enforced here for all tools.
 func addTool[In any](s *Server, srv *sdk.Server, def toolDef, run func(ctx context.Context, c *call, in In) (any, error)) {
 	tool := &sdk.Tool{
-		Name: def.name, Title: def.title, Description: def.description,
+		Name: def.name, Title: def.title, Description: def.description, InputSchema: inputSchema[In](),
 		Annotations: &sdk.ToolAnnotations{
 			Title:           def.title,
 			ReadOnlyHint:    !def.write,
