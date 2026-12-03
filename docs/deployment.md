@@ -5,6 +5,7 @@ Hostidian ships as a Docker Compose stack: Postgres, the Go API, the collaborati
 ```
                          ┌──────────────── docker network "frontend" ───────────────┐
  browser ── 80/443 ──►  caddy ──/api/*────► api:8080     ┐
+                          │  ──/.well-known/oauth-*► api:8080   (MCP sign-in discovery)
                           │  ──/collab*──► collab:1234    │   ┌─ network "data" (internal, no internet) ─┐
                           │  ──/internal*─► 404           ├───┤  postgres:5432                           │
                           └──everything else► web:3000    │   └──────────────────────────────────────────┘
@@ -184,7 +185,7 @@ networks:
 
 Traefik proxies WebSockets and streams SSE without extra configuration; do not enable a compression middleware on this router.
 
-You can also skip the bundled Caddy and route straight to the containers: `/api/*` to `api:8080`, `/collab` to `collab:1234` (strip the `/collab` prefix), everything else to `web:3000`, and return 404 for `/internal*`. That needs your proxy to join the Compose network and is not recommended unless you have a reason.
+You can also skip the bundled Caddy and route straight to the containers: `/api/*` and `/.well-known/oauth-*` to `api:8080` (the second is how ChatGPT, Claude and other MCP clients discover the sign-in), `/collab` to `collab:1234` (strip the `/collab` prefix), everything else to `web:3000`, and return 404 for `/internal*`. That needs your proxy to join the Compose network and is not recommended unless you have a reason.
 
 ## Coolify
 

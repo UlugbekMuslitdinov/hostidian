@@ -25,6 +25,10 @@
 		reverse_proxy host.docker.internal:8080
 	}
 
+	handle /.well-known/oauth-* {
+		reverse_proxy host.docker.internal:8080
+	}
+
 	handle_path /collab* {
 		reverse_proxy host.docker.internal:1234
 	}

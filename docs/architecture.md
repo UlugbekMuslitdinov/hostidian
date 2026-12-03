@@ -5,6 +5,7 @@ Self-hosted, multi-user, real-time collaborative notes (Notion-like UI, Obsidian
 ```
 Browser (Next.js PWA: BlockNote + Yjs + y-indexeddb + Service Worker)
   ├─ /api/*   ─► Caddy ─► api    (Go :8080)          ─► Postgres
+  ├─ /.well-known/oauth-* ─► Caddy ─► api            (MCP client sign-in discovery)
   ├─ /collab  ─► Caddy ─► collab (Hocuspocus :1234)  ─► Postgres (page_documents only)
   └─ /*       ─► Caddy ─► web    (Next.js :3000)
 

@@ -1,6 +1,7 @@
 # Hostidian single-origin reverse proxy.
 #
 #   /api/*      -> api:8080     (SSE endpoint is streamed unbuffered and uncompressed)
+#   /.well-known/oauth-* -> api:8080 (OAuth discovery for MCP clients such as ChatGPT)
 #   /collab*    -> collab:1234  (prefix stripped; WebSocket upgrade)
 #   /internal*  -> 404          (service-to-service endpoints must never be reachable from outside)
 #   everything else -> web:3000
@@ -65,6 +66,11 @@
 			max_size 512MB
 		}
 		encode zstd gzip
+		reverse_proxy api:8080
+	}
+
+	# OAuth discovery for MCP clients such as ChatGPT (docs/mcp.md); the spec puts it at the site root.
+	handle /.well-known/oauth-* {
 		reverse_proxy api:8080
 	}
 

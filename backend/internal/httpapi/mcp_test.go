@@ -316,7 +316,7 @@ func TestMCPEndpointAuthentication(t *testing.T) {
 		t.Helper()
 		res := rawMCP(t, e, "POST", pingBody, headers)
 		body, _ := io.ReadAll(res.Body)
-		if res.StatusCode != 401 || res.Header.Get("WWW-Authenticate") != "Bearer" || !strings.Contains(string(body), `"unauthorized"`) {
+		if res.StatusCode != 401 || res.Header.Get("WWW-Authenticate") != `Bearer resource_metadata="`+publicURL+`/.well-known/oauth-protected-resource/api/mcp"` || !strings.Contains(string(body), `"unauthorized"`) {
 			t.Fatalf("%s: status %d header %q body %s", name, res.StatusCode, res.Header.Get("WWW-Authenticate"), body)
 		}
 	}
@@ -394,6 +394,17 @@ func TestMCPDisabledAnswers404(t *testing.T) {
 	}
 	if res := rawMCP(t, e, "POST", pingBody, nil); res.StatusCode != 404 {
 		t.Fatalf("MCP_ENABLED=false without token: %d, want 404", res.StatusCode)
+	}
+	// the OAuth sign-in for MCP clients is off too
+	for _, path := range []string{"/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource/api/mcp", "/api/oauth/authorize"} {
+		res, err := http.Get(e.ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 404 {
+			t.Fatalf("MCP_ENABLED=false: GET %s = %d, want 404", path, res.StatusCode)
+		}
 	}
 }
 
