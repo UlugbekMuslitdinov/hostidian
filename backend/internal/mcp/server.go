@@ -47,6 +47,9 @@ type Options struct {
 	Workspaces *workspaces.Service
 	Collab     collabclient.Applier
 
+	// ResourceMetadataURL is advertised on 401s so OAuth clients (ChatGPT) can discover how to sign in (RFC 9728).
+	ResourceMetadataURL string
+
 	// OnAuthenticated lets the HTTP layer attach the user to its access log.
 	OnAuthenticated func(r *http.Request, userID uuid.UUID)
 }
@@ -119,13 +122,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	secret, ok := bearer(r)
 	if !ok {
-		unauthorized(w, "Send the access token as 'Authorization: Bearer hst_…'.")
+		s.unauthorized(w, "Send the access token as 'Authorization: Bearer hst_…'.")
 		return
 	}
 	id, err := s.o.Tokens.Verify(r.Context(), secret)
 	if err != nil {
 		if errors.Is(err, apitokens.ErrInvalidToken) {
-			unauthorized(w, "The access token is invalid, expired or revoked.")
+			s.unauthorized(w, "The access token is invalid, expired or revoked.")
 			return
 		}
 		s.log.Error("verify access token failed", "err", err)
@@ -154,8 +157,12 @@ func bearer(r *http.Request) (string, bool) {
 	return fields[1], true
 }
 
-func unauthorized(w http.ResponseWriter, message string) {
-	w.Header().Set("WWW-Authenticate", "Bearer")
+func (s *Server) unauthorized(w http.ResponseWriter, message string) {
+	challenge := "Bearer"
+	if s.o.ResourceMetadataURL != "" {
+		challenge += ` resource_metadata="` + s.o.ResourceMetadataURL + `"`
+	}
+	w.Header().Set("WWW-Authenticate", challenge)
 	writeEnvelope(w, apperr.Unauthorized(message))
 }
 

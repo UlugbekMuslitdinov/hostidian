@@ -145,6 +145,17 @@ type Invite struct {
 	CreatedAt   time.Time
 }
 
+type OauthCode struct {
+	CodeHash      []byte
+	UserID        uuid.UUID
+	ClientID      string
+	RedirectUri   string
+	CodeChallenge string
+	Scope         string
+	WorkspaceID   *uuid.UUID
+	ExpiresAt     time.Time
+}
+
 type OidcIdentity struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID

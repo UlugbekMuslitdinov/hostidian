@@ -6,7 +6,8 @@ and can do at most what you can do, never more. What it writes shows up live in 
 open, and is attributed to you ("last edited by").
 
 - Endpoint: `<PUBLIC_URL>/api/mcp` (MCP Streamable HTTP, stateless)
-- Authentication: an **access token** (`hst_…`) sent as `Authorization: Bearer hst_…`
+- Authentication: an **access token** (`hst_…`) sent as `Authorization: Bearer hst_…`, either pasted into the client
+  or obtained by signing in with OAuth (ChatGPT, see below)
 - Switch it off for the whole instance with `MCP_ENABLED=false` (the endpoint then answers `404`)
 
 ## 1. Create an access token
@@ -78,6 +79,22 @@ claude mcp add --transport http hostidian https://notes.example.com/api/mcp \
 }
 ```
 
+**ChatGPT** (and other clients that sign in with OAuth instead of taking a token): add a connector / custom app with the
+URL `https://notes.example.com/api/mcp` and authentication **OAuth**; leave client id and secret empty. ChatGPT
+registers itself, opens Hostidian, and after you sign in asks you to approve the connection: choose read-only or
+read-and-edit (only offered when the client asks for it) and optionally one workspace. No token to copy is needed. The
+approval creates an ordinary access token named after the client (for example "ChatGPT"), listed under **Settings →
+Access tokens**; revoking it disconnects the client. The instance must be reachable from the internet over HTTPS, and
+the proxy must pass `/.well-known/oauth-*` to the API (the bundled Caddyfile does).
+
+How it works: a `401` from `/api/mcp` carries `WWW-Authenticate: Bearer resource_metadata="<PUBLIC_URL>/.well-known/oauth-protected-resource/api/mcp"`
+(RFC 9728), which names Hostidian itself as the authorization server (`/.well-known/oauth-authorization-server`,
+RFC 8414). Supported: dynamic client registration (`POST /api/oauth/register`, open, nothing is stored: the client id
+is the signed registration), authorization code with PKCE `S256` only (`/api/oauth/authorize`, codes are single-use
+and expire after 5 minutes), public clients (`token_endpoint_auth_method: none`), redirect URIs on https or loopback
+http. Tokens do not expire and there are no refresh tokens; revoke them instead. `MCP_ENABLED=false` turns all of this
+off too.
+
 **Any other client** needs only the URL and the header. A raw request, to test the token:
 
 ```sh
@@ -145,7 +162,9 @@ people are typing concurrently.
 
 | Symptom | Cause / fix |
 |---|---|
-| `401` with `WWW-Authenticate: Bearer` | Missing, malformed, expired, revoked or unknown token, or its owner was disabled. Create a new token; check the header is `Authorization: Bearer hst_…` and that a proxy does not strip it. |
+| ChatGPT cannot connect / "no OAuth metadata" | `PUBLIC_URL` must be the public https address, and `<PUBLIC_URL>/.well-known/oauth-authorization-server` must return JSON from the API (not the web app). With your own proxy, route `/.well-known/oauth-*` to the API like `deploy/Caddyfile`. |
+| ChatGPT: `invalid_grant` "at most 50 active access tokens" | Every connection makes a token; revoke old ones in Settings → Access tokens. |
+| `401` with `WWW-Authenticate: Bearer …` | Missing, malformed, expired, revoked or unknown token, or its owner was disabled. Create a new token; check the header is `Authorization: Bearer hst_…` and that a proxy does not strip it. |
 | `404` on `/api/mcp` | `MCP_ENABLED=false`, or the URL is wrong (it is `<PUBLIC_URL>/api/mcp`, no trailing path). |
 | `403` "Cross-origin request blocked" | A browser-style `Origin` header that is not `PUBLIC_URL`/`ALLOWED_ORIGINS`. Command-line and desktop clients send none. |
 | `429` | More than 120 requests per minute for that token; wait for `Retry-After`. |

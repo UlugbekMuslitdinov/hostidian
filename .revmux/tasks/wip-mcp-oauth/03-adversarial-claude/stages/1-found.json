@@ -1,0 +1,65 @@
+{
+  "scope": {
+    "task": "",
+    "run": "",
+    "scope_path": ""
+  },
+  "sources": {
+    "expected": 1,
+    "reported": 1,
+    "degraded": [],
+    "agents": [
+      {
+        "name": "lenses",
+        "lenses": [
+          "adversarial"
+        ],
+        "executor": "claude",
+        "requested_model": "opus",
+        "actual_model": "claude-opus-5-5",
+        "effort": "high",
+        "tokens": 2004836,
+        "raised": 1,
+        "degraded": false
+      }
+    ]
+  },
+  "findings": [
+    {
+      "id": "lenses-1",
+      "file": "docs/conventions.md",
+      "line": 35,
+      "end_line": 0,
+      "severity": "minor",
+      "confidence": 90,
+      "title": "§2 CSRF exempt list names three endpoints; csrfExempt in code has four (/auth/password-reset/confirm missing)",
+      "body": "The §2 CSRF bullet, which this change edits to add the OAuth exemption sentence, still says requests with no Origin and no session cookie are allowed only for `/auth/login`, `/setup`, `/auth/register`. The actual `csrfExempt` map in backend/internal/httpapi/middleware.go:135-140 also contains `/auth/password-reset/confirm`. An agent or operator using this conventions doc as the contract would expect a cookie-less, Origin-less POST to /api/auth/password-reset/confirm to get 403, but the server accepts it. Pre-existing: the omission was there before the change. It is reported because the change rewrote this line and left the list wrong. Prose only, so impact is contained.",
+      "fix": "Add `/auth/password-reset/confirm` to the list in the §2 CSRF bullet.",
+      "sources": [
+        "lenses"
+      ],
+      "lenses": [
+        "adversarial"
+      ],
+      "verdict": "",
+      "reason": ""
+    }
+  ],
+  "open_questions": [],
+  "pre_existing": [],
+  "immaterial": [],
+  "rejected": [],
+  "stats": {
+    "started_at": "0001-01-01T00:00:00Z",
+    "finished_at": "0001-01-01T00:00:00Z",
+    "duration_ms": 0,
+    "tokens": 2004836,
+    "stages": [
+      {
+        "name": "find",
+        "duration_ms": 280781,
+        "tokens": 2004836
+      }
+    ]
+  }
+}

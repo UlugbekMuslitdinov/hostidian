@@ -17,6 +17,13 @@ import { validateEmail } from "@/lib/validation";
 import { safeNextPath } from "@/lib/utils";
 import { AuthCard } from "./auth-card";
 
+// The OAuth consent page (/api/oauth/authorize, for MCP clients such as ChatGPT) is served by the API, not
+// this app, so it needs a full page load.
+function goNext(router: ReturnType<typeof useRouter>, next: string) {
+  if (next.startsWith("/api/")) window.location.assign(next);
+  else router.replace(next);
+}
+
 export function LoginForm() {
   const router = useRouter();
   const qc = useQueryClient();
@@ -36,7 +43,7 @@ export function LoginForm() {
   const signedIn = me.isSuccess;
   useEffect(() => {
     if (needsSetup) router.replace("/setup");
-    else if (signedIn) router.replace(next);
+    else if (signedIn) goNext(router, next);
   }, [needsSetup, signedIn, next, router]);
 
   const login = useMutation({
@@ -44,7 +51,7 @@ export function LoginForm() {
     meta: { skipAuthRedirect: true },
     onSuccess: (data) => {
       qc.setQueryData(qk.me(), data);
-      router.replace(next);
+      goNext(router, next);
     },
     onError: (error) => {
       if (hasStatus(error, 401)) setFormError("Incorrect email or password.");

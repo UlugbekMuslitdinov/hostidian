@@ -29,7 +29,7 @@ services:
       start_period: 10s
 
   # Same routing as production (deploy/Caddyfile) but plain HTTP and pointing at the host:
-  #   /api/* -> :8080   /collab -> :1234   everything else -> :3000
+  #   /api/* and /.well-known/oauth-* -> :8080   /collab -> :1234   everything else -> :3000
   # Gives cookies, SSE and WebSockets the same single origin they have in production.
   proxy:
     profiles: [proxy]
