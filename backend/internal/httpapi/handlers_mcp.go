@@ -22,7 +22,6 @@ func mcpHandler(s *Server) *mcp.Server {
 		}
 		return mcp.New(mcp.Options{
 			Enabled:             s.Config.MCPEnabled,
-			AllowedOrigins:      s.Config.AllowedOrigins,
 			Version:             s.Config.Version,
 			Log:                 s.Log,
 			Q:                   s.Deps.Q,

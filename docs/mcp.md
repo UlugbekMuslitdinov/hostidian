@@ -148,9 +148,9 @@ people are typing concurrently.
   members, shares or workspace settings).
 - **Storage.** Only the SHA-256 of a token is stored. The secret is shown once. A token expires when you set an expiry,
   stops working immediately when revoked, and stops when its owner is disabled.
-- **Endpoint hardening.** Cookies are ignored on `/api/mcp` (no CSRF surface); if a request carries an `Origin` header it
-  must be your `PUBLIC_URL` or an `ALLOWED_ORIGINS` entry (DNS-rebinding protection; non-browser clients send none);
-  request bodies are capped at 4 MiB; each token may make 120 requests per minute.
+- **Endpoint hardening.** Cookies are ignored on `/api/mcp`, so only an explicit bearer token authenticates (no CSRF or
+  DNS-rebinding surface; the `Origin` header is therefore not restricted, which web-hosted clients such as ChatGPT and
+  Gemini need); request bodies are capped at 4 MiB; each token may make 120 requests per minute.
 - **Prompt injection.** Page text is written by people (and by other agents) and may contain instructions aimed at your
   agent. Tool descriptions tell the model to treat page content as data, but that is advice, not a guarantee. Mitigate
   it yourself: prefer `read` tokens, restrict tokens to one workspace, keep human approval on for write tools in your
@@ -166,7 +166,6 @@ people are typing concurrently.
 | ChatGPT: `invalid_grant` "at most 50 active access tokens" | Every connection makes a token; revoke old ones in Settings → Access tokens. |
 | `401` with `WWW-Authenticate: Bearer …` | Missing, malformed, expired, revoked or unknown token, or its owner was disabled. Create a new token; check the header is `Authorization: Bearer hst_…` and that a proxy does not strip it. |
 | `404` on `/api/mcp` | `MCP_ENABLED=false`, or the URL is wrong (it is `<PUBLIC_URL>/api/mcp`, no trailing path). |
-| `403` "Cross-origin request blocked" | A browser-style `Origin` header that is not `PUBLIC_URL`/`ALLOWED_ORIGINS`. Command-line and desktop clients send none. |
 | `429` | More than 120 requests per minute for that token; wait for `Retry-After`. |
 | `413` | Request body over 4 MiB. |
 | Tool error `not_found` | The page does not exist, you cannot see it, it is archived, or the token is restricted to another workspace. |
