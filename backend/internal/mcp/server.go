@@ -33,10 +33,7 @@ const maxBodyBytes = 4 << 20
 type Options struct {
 	// Enabled is MCP_ENABLED; when false every request answers 404.
 	Enabled bool
-	// AllowedOrigins are the browser origins accepted when an Origin header is present (PUBLIC_URL's
-	// origin and ALLOWED_ORIGINS). Non-browser MCP clients send none.
-	AllowedOrigins []string
-	Version        string
+	Version string
 
 	Log        *slog.Logger
 	Q          *sqlcgen.Queries
@@ -58,7 +55,6 @@ type Options struct {
 type Server struct {
 	o       Options
 	log     *slog.Logger
-	allowed map[string]bool
 	handler http.Handler
 }
 
@@ -70,10 +66,7 @@ const extraIdentity = "hostidian.identity"
 
 // New builds the endpoint.
 func New(o Options) *Server {
-	s := &Server{o: o, log: o.Log, allowed: map[string]bool{}}
-	for _, origin := range o.AllowedOrigins {
-		s.allowed[strings.ToLower(origin)] = true
-	}
+	s := &Server{o: o, log: o.Log}
 
 	srv := sdk.NewServer(&sdk.Implementation{Name: "hostidian", Title: "Hostidian", Version: o.Version}, &sdk.ServerOptions{
 		Instructions: serverInstructions,
@@ -87,8 +80,8 @@ func New(o Options) *Server {
 		Logger:              o.Log,
 		MaxRequestBodyBytes: maxBodyBytes,
 		// The SDK's localhost guard rejects a non-localhost Host on loopback peers, which is exactly how a
-		// reverse proxy on the same machine reaches us. DNS rebinding is covered by the Origin check and by
-		// requiring an explicit bearer token (a browser never attaches one by itself).
+		// reverse proxy on the same machine reaches us. DNS rebinding is covered by requiring an explicit
+		// bearer token (a browser never attaches one by itself).
 		DisableLocalhostProtection: true,
 	})
 	// The request has already been authenticated by ServeHTTP; this hands the identity to the SDK, whose
@@ -104,8 +97,9 @@ func New(o Options) *Server {
 	return s
 }
 
-// ServeHTTP implements http.Handler: 404 when disabled, Origin check, bearer authentication (cookies are
-// never looked at), per-token rate limit, then the MCP transport.
+// ServeHTTP implements http.Handler: 404 when disabled, bearer authentication (cookies are never looked at),
+// per-token rate limit, then the MCP transport. The Origin header is not checked: web-hosted clients such as
+// ChatGPT and Gemini send their own, and without cookies a cross-origin page has no credentials to abuse.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
@@ -115,11 +109,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeEnvelope(w, apperr.NotFound("No such endpoint."))
 		return
 	}
-	if origin := r.Header.Get("Origin"); origin != "" && !s.allowed[strings.ToLower(origin)] {
-		writeEnvelope(w, apperr.Forbidden("Cross-origin request blocked."))
-		return
-	}
-
 	secret, ok := bearer(r)
 	if !ok {
 		s.unauthorized(w, "Send the access token as 'Authorization: Bearer hst_…'.")

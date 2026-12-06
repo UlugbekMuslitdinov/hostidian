@@ -327,10 +327,12 @@ func TestMCPEndpointAuthentication(t *testing.T) {
 	// the session cookie is ignored on this endpoint
 	expectUnauthorized("cookie only", map[string]string{"Cookie": admin.cookie, "Origin": publicURL})
 
-	// foreign browser origins are refused even with a valid token; same-origin and no Origin are fine
-	if res := rawMCP(t, e, "POST", pingBody, map[string]string{"Authorization": "Bearer " + secret, "Origin": "http://evil.test"}); res.StatusCode != 403 {
+	// web-hosted clients (ChatGPT, Gemini) send their own Origin: it is not a reason to refuse; without a token
+	// it still gets the 401 that starts their OAuth sign-in
+	if res := rawMCP(t, e, "POST", pingBody, map[string]string{"Authorization": "Bearer " + secret, "Origin": "https://chatgpt.com"}); res.StatusCode != 200 {
 		t.Fatalf("foreign origin = %d", res.StatusCode)
 	}
+	expectUnauthorized("foreign origin, no token", map[string]string{"Origin": "https://chatgpt.com"})
 	if res := rawMCP(t, e, "POST", pingBody, map[string]string{"Authorization": "Bearer " + secret, "Origin": publicURL}); res.StatusCode != 200 {
 		t.Fatalf("own origin = %d", res.StatusCode)
 	}
