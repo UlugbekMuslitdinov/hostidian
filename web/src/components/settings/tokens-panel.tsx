@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, KeyRound, Plus, ShieldAlert } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { toast } from "sonner";
 import { CopyButton } from "@/components/common/copy-button";
 import { EmptyState } from "@/components/common/empty-state";
@@ -39,6 +39,7 @@ import { unwrap, unwrapVoid } from "@/lib/api/unwrap";
 import { useOnline } from "@/lib/offline/context";
 import { useSession } from "@/lib/session";
 import { formatDateTime, formatRelative, useNow } from "@/lib/time";
+import { absoluteUrl } from "@/lib/utils";
 import { validateName } from "@/lib/validation";
 import type { components } from "@hostidian/api-types";
 import { SettingsSection } from "./settings-shell";
@@ -77,7 +78,7 @@ export function TokensPanel() {
     <>
       <SettingsSection
         title="Access tokens"
-        description="Connect AI agents such as Claude Code or Cursor to your pages through MCP. A token acts as you, with the permissions below."
+        description="Connect AI agents such as Claude Code or Cursor to your pages through MCP. A token acts as you, with the permissions below. ChatGPT signs in instead; see below."
       >
         <div className="mb-4">
           <OnlineOnly reason="Creating tokens needs a connection">
@@ -154,6 +155,8 @@ export function TokensPanel() {
         )}
       </SettingsSection>
 
+      <ChatGptSection />
+
       <SettingsSection title="What can agents do?">
         <div className="grid max-w-2xl gap-3 text-sm">
           <ul className="grid list-disc gap-1.5 pl-5 text-muted-foreground">
@@ -186,6 +189,58 @@ export function TokensPanel() {
       <CreateTokenDialog open={creating} onOpenChange={setCreating} />
       <RevokeDialog token={revoking} onClose={() => setRevoking(null)} />
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+
+const noSubscribe = () => () => {};
+
+function ChatGptSection() {
+  // The origin is only known in the browser; the server render shows the path.
+  const mcpUrl = useSyncExternalStore(noSubscribe, () => absoluteUrl("/api/mcp"), () => "/api/mcp");
+  return (
+    <SettingsSection
+      title="Connect ChatGPT"
+      description="ChatGPT (and other clients that use OAuth) signs in to Hostidian itself, so you don't need to create a token."
+    >
+      <div className="grid max-w-2xl gap-3 text-sm">
+        <figure className="m-0 grid gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <figcaption className="text-[13px] font-medium">MCP server URL</figcaption>
+            <CopyButton value={mcpUrl} label="Copy server URL" />
+          </div>
+          <code className="rounded-md border bg-muted/50 px-3 py-2.5 font-mono text-xs break-all">{mcpUrl}</code>
+        </figure>
+        <ol className="grid list-decimal gap-1.5 pl-5 text-muted-foreground">
+          <li>
+            In ChatGPT, open <strong className="font-medium text-foreground">Settings → Apps &amp; Connectors</strong>.
+            Under <strong className="font-medium text-foreground">Advanced settings</strong>, turn on{" "}
+            <strong className="font-medium text-foreground">Developer mode</strong>.
+          </li>
+          <li>
+            Click <strong className="font-medium text-foreground">Create</strong> to add a new connector. Name it
+            &ldquo;Hostidian&rdquo; and paste the server URL above.
+          </li>
+          <li>
+            Set authentication to <strong className="font-medium text-foreground">OAuth</strong> and leave the client
+            ID and secret empty. Confirm that you trust the app, then click Create.
+          </li>
+          <li>
+            ChatGPT opens Hostidian in a new window. Sign in and approve the connection. Choose read-only or read and
+            edit, and optionally limit it to one workspace.
+          </li>
+          <li>
+            In a chat, open the <strong className="font-medium text-foreground">+</strong> menu and turn on Hostidian
+            (under Developer mode) to use it.
+          </li>
+        </ol>
+        <p className="text-[13px] text-muted-foreground">
+          Approving the connection creates a token named after the client, such as &ldquo;ChatGPT&rdquo;, in the list
+          above. Revoke it to disconnect ChatGPT. Your server must be reachable from the internet over HTTPS.
+        </p>
+      </div>
+    </SettingsSection>
   );
 }
 
