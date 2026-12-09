@@ -1,9 +1,12 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import type { EffectiveRole, PageDetail, PageSummary, Visibility } from "@hostidian/api-types";
+import type { EffectiveRole, PageDetail, PageSummary, Schemas, Visibility } from "@hostidian/api-types";
 import { api } from "../api/client";
 import { qk } from "../api/keys";
 import { unwrap, unwrapVoid } from "../api/unwrap";
 import { buildTree, ancestorPages, descendantIds, upsertPage } from "../tree";
+
+type PageKind = Schemas["PageKind"];
+type TaskStatus = Schemas["TaskStatus"];
 
 /**
  * Every page-tree mutation is registered here, centrally, with `queryClient.setMutationDefaults`.
@@ -54,6 +57,10 @@ export interface PageMetaPatch {
   title?: string;
   icon?: string | null;
   cover?: string | null;
+  /** Project properties (conventions §15); `kind` and `taskStatus` must stay mutually exclusive. */
+  kind?: PageKind;
+  taskStatus?: TaskStatus;
+  targetDate?: string | null;
 }
 
 export interface UpdatePageMetaVars {
@@ -145,6 +152,8 @@ function settle(qc: QueryClient, workspaceId: string) {
   void qc.invalidateQueries({ queryKey: qk.favorites(workspaceId) });
   void qc.invalidateQueries({ queryKey: qk.trash(workspaceId) });
   void qc.invalidateQueries({ queryKey: qk.recent(workspaceId) });
+  // Properties, moves, archive/restore all change project progress; only an open overview/card refetches.
+  void qc.invalidateQueries({ queryKey: qk.projects() });
 }
 
 export function optimisticPage(vars: CreatePageVars, role: EffectiveRole): PageSummary {

@@ -12,6 +12,7 @@ Self-hosted, multi-user, real-time collaborative notes — a Notion-style editor
 - **Users & access:** multiple users and workspaces per instance, page-level sharing, guests, public share links, comments.
 - **GitHub sync:** two-way sync between a repository's issues and pages (edits, open/closed state, comments), with instant updates via webhooks — see [docs/github-sync.md](docs/github-sync.md).
 - **MCP:** let your AI agents (Claude Code, Cursor, …) read and edit pages as you, with scoped, revocable access tokens — see [docs/mcp.md](docs/mcp.md).
+- **Projects:** mark pages as projects, milestones and tasks, and follow every project across all your workspaces on one page (done %, milestone status) — see [docs/projects.md](docs/projects.md).
 - **Docker-first:** `docker compose up` brings up Postgres, the Go API, the collaboration server, the Next.js web app and Caddy (automatic HTTPS).
 - **Open source:** AGPL-3.0.
 

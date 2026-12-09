@@ -69,6 +69,7 @@ export function connectWorkspaceEvents(options: ConnectOptions): () => void {
       if (wasConnected) {
         // Anything could have happened while we were away.
         void qc.invalidateQueries({ queryKey: qk.workspace(workspaceId) });
+        void qc.invalidateQueries({ queryKey: qk.projects() }); // root key, outside the workspace prefix
       }
       wasConnected = true;
     };
@@ -92,8 +93,11 @@ export function connectWorkspaceEvents(options: ConnectOptions): () => void {
       es.close();
       if (source === es) source = null;
       if (disposed || !isOnline()) return;
-      // A closed stream may mean the session ended: let the gate find out.
-      if (attempt >= 1) void qc.invalidateQueries({ queryKey: qk.me() });
+      // A closed stream may mean the session or the membership ended: let the gate find out.
+      if (attempt >= 1) {
+        void qc.invalidateQueries({ queryKey: qk.me() });
+        void qc.invalidateQueries({ queryKey: qk.projects() });
+      }
       retryTimer = setTimeout(connect, backoffDelay(attempt++));
     };
   };

@@ -12,6 +12,7 @@ import { CommentsDock } from "@/components/comments/comments-dock";
 import { ConnectionIndicator } from "@/components/editor/connection-indicator";
 import { GithubBar } from "@/components/github/github-bar";
 import { PageEditor } from "@/components/editor/page-editor";
+import { PageProjectCard } from "@/components/projects/page-project-card";
 import { TopBar } from "@/components/layout/topbar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -128,7 +129,10 @@ function PageContent({ detail }: { detail: PageDetail }) {
                 onSaveTitle={(title) => actions.updateMeta(page.id, { title })}
                 onChangeIcon={(icon) => actions.updateMeta(page.id, { icon })}
                 onChangeCover={(cover) => actions.updateMeta(page.id, { cover })}
+                onChangeProperties={(patch) => actions.updateMeta(page.id, patch)}
               />
+
+              {page.kind === "project" && !page.archivedAt ? <PageProjectCard pageId={page.id} /> : null}
 
               {detail.github ? (
                 <GithubBar

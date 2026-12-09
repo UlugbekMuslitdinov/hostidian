@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Home, Network, PanelLeftClose, Search, Settings, Trash2 } from "lucide-react";
+import { FolderKanban, Home, Network, PanelLeftClose, Search, Settings, Trash2 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useAppUI } from "@/components/layout/app-ui";
 import { ConnectionStatus } from "@/components/pwa/connection-status";
@@ -55,6 +55,9 @@ export function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
         </SidebarLink>
         <SidebarLink href={graph} icon={<Network />} active={pathname === graph}>
           Graph
+        </SidebarLink>
+        <SidebarLink href="/projects" icon={<FolderKanban />} active={pathname === "/projects"}>
+          Projects
         </SidebarLink>
       </nav>
 

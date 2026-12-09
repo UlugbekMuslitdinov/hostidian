@@ -339,6 +339,17 @@ func (r *run) publishPage(ctx context.Context, pageID uuid.UUID) {
 	r.e.o.Broker.Publish(events.Event{Type: events.PageUpdated, WorkspaceID: row.WorkspaceID, PageID: pageID, Page: &sum})
 }
 
+// publishIssueState tells viewers a page was linked to an issue or the issue opened or closed. The projects overview counts a page without a
+// task status by it, and PageSummary does not carry it (conventions §5).
+func (r *run) publishIssueState(pageID uuid.UUID, state string) {
+	if r.e.o.Broker == nil {
+		return
+	}
+	r.e.o.Broker.Publish(events.Event{
+		Type: events.PageUpdated, WorkspaceID: r.conn.WorkspaceID, PageID: pageID, Data: map[string]any{"githubState": state},
+	})
+}
+
 // fail records a per-page error and returns it unchanged. Whether it ends the pass (fatal) or only skips the
 // item is the caller's decision; the pull loops also use it to hold their cursor back so the item is retried.
 // A failed page is left alone for the rest of the pass.
@@ -460,6 +471,7 @@ func (r *run) importIssue(ctx context.Context, is Issue) error {
 	if err != nil {
 		return err
 	}
+	r.publishIssueState(link.PageID, link.BaseState) // a new link starts the todo/done fallback
 	r.conv.Issues[pageID] = is.Number
 	if _, err := r.ensureThread(ctx, link); err != nil {
 		return r.fail(ctx, pageID, "thread", err)
@@ -480,6 +492,7 @@ func (r *run) adopt(ctx context.Context, p sqlcgen.Page, is Issue, cleanBody str
 	if err != nil {
 		return err
 	}
+	r.publishIssueState(link.PageID, link.BaseState) // a new link starts the todo/done fallback
 	r.conv.Issues[p.ID] = is.Number
 	if _, err := r.ensureThread(ctx, link); err != nil {
 		return r.fail(ctx, p.ID, "thread", err)
@@ -582,6 +595,9 @@ func (r *run) reconcile(ctx context.Context, link sqlcgen.GithubIssueLink, is Is
 	}
 	if wroteRemote || link.SyncError != nil {
 		r.publishPage(ctx, link.PageID)
+	}
+	if next.State != link.BaseState {
+		r.publishIssueState(link.PageID, next.State)
 	}
 	return nil
 }
@@ -788,6 +804,7 @@ func (r *run) createIssue(ctx context.Context, p sqlcgen.Page) error {
 	if err != nil {
 		return err
 	}
+	r.publishIssueState(link.PageID, link.BaseState) // a new link starts the todo/done fallback
 	r.conv.Issues[p.ID] = is.Number
 	if _, err := r.ensureThread(ctx, link); err != nil {
 		return err
@@ -871,6 +888,9 @@ func (e *Engine) SetIssueState(ctx context.Context, userID, pageID uuid.UUID, st
 		_, err = e.o.Pages.Update(ctx, userID, pageID, pages.UpdateInput{SetIcon: true, Icon: &icon})
 	}
 	r.publishPage(ctx, pageID)
+	if out.State != link.BaseState {
+		r.publishIssueState(pageID, out.State)
+	}
 	return err
 }
 

@@ -67,3 +67,10 @@ export function greetingFor(now: number): string {
   if (hour < 18) return "Good afternoon";
   return "Good evening";
 }
+
+/** A calendar date (`YYYY-MM-DD`, no time zone) as "Dec 9, 2026"; formatted in UTC so it never shifts a day. */
+export function formatDay(value: string): string {
+  const d = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
+}

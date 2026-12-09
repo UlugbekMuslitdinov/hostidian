@@ -106,6 +106,7 @@ function GeneralSection() {
       ),
     onSuccess: async (updated) => {
       await qc.invalidateQueries({ queryKey: qk.me() });
+      void qc.invalidateQueries({ queryKey: qk.projects() }); // overview shows the workspace name/icon
       toast.success("Workspace updated");
       if (updated.workspace.slug !== workspace.slug) router.replace(`${workspaceHref(updated.workspace.slug)}`);
     },
@@ -234,6 +235,7 @@ function MembersSection({ onNeedInvite }: { onNeedInvite: (draft: InviteDraft) =
       setRemoving(null);
       if (userId === user.id) {
         toast.success(`You left ${workspace.name}`);
+        void qc.invalidateQueries({ queryKey: qk.projects() });
         await qc.invalidateQueries({ queryKey: qk.me() });
         router.replace("/");
       } else {
@@ -582,6 +584,7 @@ function DangerSection() {
       toast.success(`Workspace "${workspace.name}" deleted`);
       setOpen(false);
       qc.removeQueries({ queryKey: qk.workspace(workspace.id) });
+      void qc.invalidateQueries({ queryKey: qk.projects() });
       await qc.invalidateQueries({ queryKey: qk.me() });
       router.replace("/");
     },

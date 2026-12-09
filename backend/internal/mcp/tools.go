@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"hostidian/backend/internal/apperr"
 	"hostidian/backend/internal/collabclient"
@@ -33,10 +34,22 @@ type pageItem struct {
 	Icon      *string    `json:"icon,omitempty"`
 	Role      string     `json:"role"`
 	UpdatedAt time.Time  `json:"updatedAt"`
+	projectProps
+}
+
+// projectProps are a page's project properties (conventions §15), named like the update_page arguments.
+type projectProps struct {
+	Kind       *gen.PageKind       `json:"kind,omitempty"`
+	TaskStatus *gen.TaskStatus     `json:"taskStatus,omitempty"`
+	TargetDate *openapi_types.Date `json:"targetDate,omitempty"`
+}
+
+func propsOf(p gen.PageSummary) projectProps {
+	return projectProps{Kind: p.Kind, TaskStatus: p.TaskStatus, TargetDate: p.TargetDate}
 }
 
 func itemOf(p gen.PageSummary) pageItem {
-	item := pageItem{ID: p.Id, Title: p.Title, Icon: p.Icon, Role: string(p.Role), UpdatedAt: p.UpdatedAt}
+	item := pageItem{ID: p.Id, Title: p.Title, Icon: p.Icon, Role: string(p.Role), UpdatedAt: p.UpdatedAt, projectProps: propsOf(p)}
 	if p.ParentId != nil {
 		id := uuid.UUID(*p.ParentId)
 		item.ParentID = &id
@@ -75,12 +88,22 @@ type createPageIn struct {
 	ParentID    string `json:"parent_id,omitempty" jsonschema:"Create the page below this page. Omit for a top-level page."`
 	Icon        string `json:"icon,omitempty" jsonschema:"An emoji used as the page icon."`
 	Markdown    string `json:"markdown,omitempty" jsonschema:"Initial page body as Markdown (at most 1 MB)."`
+	Kind        string `json:"kind,omitempty" jsonschema:"project or milestone. Omit for an ordinary page or a task."`
+	TaskStatus  string `json:"task_status,omitempty" jsonschema:"Makes the page a task: todo, in_progress, done or canceled. Cannot be combined with kind."`
+	TargetDate  string `json:"target_date,omitempty" jsonschema:"Due or target date as YYYY-MM-DD."`
+}
+
+type listProjectsIn struct {
+	WorkspaceID string `json:"workspace_id,omitempty" jsonschema:"Only this workspace (from list_workspaces). Omit for every workspace the token can access."`
 }
 
 type updatePageIn struct {
-	PageID string  `json:"page_id" jsonschema:"The page id (UUID)."`
-	Title  *string `json:"title,omitempty" jsonschema:"New title. Omit to keep the current one."`
-	Icon   *string `json:"icon,omitempty" jsonschema:"New emoji icon; an empty string removes the icon. Omit to keep the current one."`
+	PageID     string  `json:"page_id" jsonschema:"The page id (UUID)."`
+	Title      *string `json:"title,omitempty" jsonschema:"New title. Omit to keep the current one."`
+	Icon       *string `json:"icon,omitempty" jsonschema:"New emoji icon; an empty string removes the icon. Omit to keep the current one."`
+	Kind       *string `json:"kind,omitempty" jsonschema:"project or milestone; an empty string makes it an ordinary page. Omit to keep the current one."`
+	TaskStatus *string `json:"task_status,omitempty" jsonschema:"todo, in_progress, done or canceled (the page is then a task); an empty string clears it. Cannot be combined with kind. Omit to keep the current one."`
+	TargetDate *string `json:"target_date,omitempty" jsonschema:"Due or target date as YYYY-MM-DD; an empty string clears it. Omit to keep the current one."`
 }
 
 type editContentIn struct {
@@ -136,13 +159,18 @@ func (s *Server) registerTools(srv *sdk.Server) {
 	}, s.listComments)
 
 	addTool(s, srv, toolDef{
+		name: "list_projects", title: "List projects",
+		description: "Show the progress of every project you can see: each project page with its workspace, status (planned, in_progress, done, overdue), target date, task counts and milestones. Projects, milestones and tasks are ordinary pages with kind / task_status / target_date (set them with create_page or update_page); a task counts toward its nearest project and milestone above it, canceled tasks are not counted, and pages linked to a GitHub issue count as todo/done from the issue state unless they have their own task_status." + dataWarning,
+	}, s.listProjects)
+
+	addTool(s, srv, toolDef{
 		name: "create_page", title: "Create a page", write: true,
-		description: "Create a page, optionally with an initial Markdown body. Use [[hostidian:<page_id>|Title]] to link to other pages and /api/files/<id> for attachments. People who have the parent open see the new page appear.",
+		description: "Create a page, optionally with an initial Markdown body and project properties (kind, task_status, target_date). Use [[hostidian:<page_id>|Title]] to link to other pages and /api/files/<id> for attachments. People who have the parent open see the new page appear.",
 	}, s.createPage)
 
 	addTool(s, srv, toolDef{
-		name: "update_page", title: "Rename a page", write: true, destructive: true, idempotent: true,
-		description: "Change a page's title and/or icon. The body is edited with edit_page_content.",
+		name: "update_page", title: "Update a page", write: true, destructive: true, idempotent: true,
+		description: "Change a page's title, icon or project properties: kind (project, milestone), task_status (todo, in_progress, done, canceled) and target_date (YYYY-MM-DD). A page is either a project/milestone or a task, never both. The body is edited with edit_page_content.",
 	}, s.updatePage)
 
 	addTool(s, srv, toolDef{
@@ -311,11 +339,45 @@ func (s *Server) getPage(ctx context.Context, c *call, in pageIDIn) (any, error)
 	for _, b := range detail.Breadcrumbs {
 		crumbs = append(crumbs, pageRef{ID: b.Id, Title: b.Title, Icon: b.Icon})
 	}
-	return map[string]any{
+	out := map[string]any{
 		"id": detail.Page.Id, "workspaceId": detail.Page.WorkspaceId, "title": detail.Page.Title, "icon": detail.Page.Icon,
 		"role": detail.Page.Role, "breadcrumbs": crumbs, "updatedAt": detail.Page.UpdatedAt,
 		"markdown": markdown, "truncated": truncated,
-	}, nil
+	}
+	addProps(out, detail.Page)
+	return out, nil
+}
+
+// addProps adds the project properties that are set.
+func addProps(out map[string]any, p gen.PageSummary) {
+	if p.Kind != nil {
+		out["kind"] = *p.Kind
+	}
+	if p.TaskStatus != nil {
+		out["taskStatus"] = *p.TaskStatus
+	}
+	if p.TargetDate != nil {
+		out["targetDate"] = *p.TargetDate
+	}
+}
+
+func (s *Server) listProjects(ctx context.Context, c *call, in listProjectsIn) (any, error) {
+	ws, err := optionalUUIDArg("workspace_id", in.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if ws != nil {
+		if err := c.requireWorkspace(ctx, *ws); err != nil {
+			return nil, err
+		}
+	}
+	list, err := s.o.Projects.List(ctx, c.userID(), func(id uuid.UUID) bool {
+		return c.workspaceAllowed(id) && (ws == nil || id == *ws)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"projects": list}, nil
 }
 
 func (s *Server) getBacklinks(ctx context.Context, c *call, in pageIDIn) (any, error) {
@@ -386,7 +448,7 @@ func (s *Server) createPage(ctx context.Context, c *call, in createPageIn) (any,
 			return nil, perm.ErrPageNotFound
 		}
 	}
-	input := pages.CreateInput{ParentID: parent, Title: in.Title}
+	input := pages.CreateInput{ParentID: parent, Title: in.Title, Kind: nonEmpty(in.Kind), TaskStatus: nonEmpty(in.TaskStatus), TargetDate: nonEmpty(in.TargetDate)}
 	if in.Icon != "" {
 		input.Icon = &in.Icon
 	}
@@ -396,6 +458,7 @@ func (s *Server) createPage(ctx context.Context, c *call, in createPageIn) (any,
 	}
 	c.pageID = page.Id.String()
 	out := map[string]any{"id": page.Id, "workspaceId": page.WorkspaceId, "parentId": page.ParentId, "title": page.Title}
+	addProps(out, page)
 	if strings.TrimSpace(in.Markdown) != "" {
 		// The page exists now; if the body cannot be written the agent must hear about it, but retrying the
 		// whole call would create a second page, so report success with a warning instead of an error.
@@ -426,8 +489,8 @@ func (s *Server) updatePage(ctx context.Context, c *call, in updatePageIn) (any,
 	if err != nil {
 		return nil, err
 	}
-	if in.Title == nil && in.Icon == nil {
-		return nil, apperr.FieldError("title", "Provide a title and/or an icon.")
+	if in.Title == nil && in.Icon == nil && in.Kind == nil && in.TaskStatus == nil && in.TargetDate == nil {
+		return nil, apperr.FieldError("title", "Provide at least one of title, icon, kind, task_status, target_date.")
 	}
 	if _, err := c.page(ctx, id, perm.Edit); err != nil {
 		return nil, err
@@ -439,11 +502,31 @@ func (s *Server) updatePage(ctx context.Context, c *call, in updatePageIn) (any,
 			update.Icon = in.Icon
 		}
 	}
+	update.SetKind, update.Kind = in.Kind != nil, nonEmpty(deref(in.Kind))
+	update.SetTaskStatus, update.TaskStatus = in.TaskStatus != nil, nonEmpty(deref(in.TaskStatus))
+	update.SetTargetDate, update.TargetDate = in.TargetDate != nil, nonEmpty(deref(in.TargetDate))
 	page, err := s.o.Pages.Update(ctx, c.userID(), id, update)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"id": page.Id, "title": page.Title, "icon": page.Icon, "updatedAt": page.UpdatedAt}, nil
+	out := map[string]any{"id": page.Id, "title": page.Title, "icon": page.Icon, "updatedAt": page.UpdatedAt}
+	addProps(out, page)
+	return out, nil
+}
+
+// nonEmpty maps "" (an omitted or clearing argument) to nil.
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 func (s *Server) editPageContent(ctx context.Context, c *call, in editContentIn) (any, error) {

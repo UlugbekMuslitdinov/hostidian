@@ -66,6 +66,7 @@ func ToSummary(p sqlcgen.Page, role perm.Role, parentVisible bool) gen.PageSumma
 		Id: p.ID, WorkspaceId: p.WorkspaceID, Title: p.Title, Icon: p.Icon, Cover: p.Cover,
 		Position: p.Position, Visibility: gen.Visibility(p.Visibility), Role: gen.EffectiveRole(role.String()),
 		CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, ArchivedAt: p.ArchivedAt,
+		Kind: (*gen.PageKind)(p.Kind), TaskStatus: (*gen.TaskStatus)(p.TaskStatus), TargetDate: TargetDateOf(p.TargetDate),
 	}
 	if p.ParentID != nil && parentVisible {
 		id := *p.ParentID

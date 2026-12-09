@@ -96,6 +96,20 @@ describe("connectWorkspaceEvents", () => {
     expect(FakeEventSource.instances).toHaveLength(2);
     source().onopen?.();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.workspace(WS) });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.projects() });
+    dispose();
+  });
+
+  it("refetches the projects overview when the stream is refused again (e.g. removed from the workspace)", () => {
+    const { qc, dispose, source } = connect();
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    source().onopen?.();
+    source().fail(); // first close: just retry
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: qk.projects() });
+    vi.advanceTimersByTime(2000);
+    source().fail(); // refused again: the membership may be gone
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.me() });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: qk.projects() });
     dispose();
   });
 

@@ -7,6 +7,8 @@ export const qk = {
   me: () => ["me"] as const,
   invite: (token: string) => ["invite", token] as const,
   sessions: () => ["sessions"] as const,
+  /** Cross-workspace project overview (`GET /projects`). */
+  projects: () => ["projects"] as const,
 
   workspace: (workspaceId: string) => ["workspace", workspaceId] as const,
   members: (workspaceId: string) => ["workspace", workspaceId, "members"] as const,

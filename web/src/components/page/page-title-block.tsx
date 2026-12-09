@@ -4,10 +4,12 @@ import { ImagePlus, SmilePlus } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { coverBackground } from "@/lib/covers";
+import type { PageMetaPatch } from "@/lib/query/mutations";
 import { cn } from "@/lib/utils";
 import type { PageSummary } from "@hostidian/api-types";
 import { CoverPicker } from "./cover-picker";
 import { IconPicker } from "./icon-picker";
+import { AddPropertyButton, PageProperties, propertyPatch, propertyType } from "./page-properties";
 
 const SAVE_DEBOUNCE_MS = 600;
 
@@ -42,22 +44,25 @@ export function PageCover({
   );
 }
 
-/** Icon, "add icon / add cover" affordances and the inline-editable title. */
+/** Icon, "add icon / add cover / add property" affordances, the inline-editable title and the properties row. */
 export function PageTitleBlock({
   page,
   editable,
   onSaveTitle,
   onChangeIcon,
   onChangeCover,
+  onChangeProperties,
 }: {
-  page: Pick<PageSummary, "id" | "title" | "icon" | "cover">;
+  page: Pick<PageSummary, "id" | "title" | "icon" | "cover" | "kind" | "taskStatus" | "targetDate">;
   editable: boolean;
   onSaveTitle: (title: string) => void;
   onChangeIcon: (icon: string | null) => void;
   onChangeCover: (cover: string | null) => void;
+  onChangeProperties: (patch: PageMetaPatch) => void;
 }) {
   const hasCover = Boolean(coverBackground(page.cover));
   const icon = page.icon;
+  const hasType = propertyType(page) !== null;
 
   return (
     <div className={cn("group/title relative pt-6 pb-1 md:pt-8", hasCover && icon && "-mt-10 pt-0 md:-mt-12 md:pt-0")}>
@@ -79,7 +84,7 @@ export function PageTitleBlock({
         )
       ) : null}
 
-      {editable && (!icon || !hasCover) && (
+      {editable && (!icon || !hasCover || !hasType) && (
         <div className="mb-1 flex flex-wrap gap-1 opacity-0 transition-opacity group-focus-within/title:opacity-100 group-hover/title:opacity-100 [@media(hover:none)]:opacity-100">
           {!icon && (
             <IconPicker value={icon} onChange={onChangeIcon}>
@@ -95,10 +100,12 @@ export function PageTitleBlock({
               </Button>
             </CoverPicker>
           )}
+          {!hasType && <AddPropertyButton onSelect={(type) => onChangeProperties(propertyPatch(page, type))} />}
         </div>
       )}
 
       <TitleInput title={page.title} editable={editable} onSave={onSaveTitle} />
+      <PageProperties page={page} editable={editable} onChange={onChangeProperties} />
     </div>
   );
 }

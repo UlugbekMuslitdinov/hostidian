@@ -22,6 +22,7 @@ tags:
   - name: events
   - name: tokens
   - name: integrations
+  - name: projects
 
 security:
   - cookieAuth: []
@@ -473,6 +474,24 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/InstanceSettings' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ------------------------------------------------------------------ projects
+  /projects:
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: Progress of every project the caller can view, across all of their workspaces
+      description: >-
+        Projects are pages with `kind: project` (conventions §15). Only pages the caller can view are listed or
+        counted. Ordered by workspace name, then project title.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ProjectOverview' }
 
   # ------------------------------------------------------------------ workspaces
   /workspaces:
@@ -928,7 +947,10 @@ paths:
     patch:
       tags: [pages]
       operationId: updatePage
-      summary: Update title/icon/cover (needs `edit`)
+      summary: Update title/icon/cover and project properties (needs `edit`)
+      description: >-
+        `null` clears a nullable field, an absent field is left alone. `kind` and `taskStatus` are mutually exclusive
+        on the resulting page (422 `validation_failed` otherwise); see conventions §15.
       requestBody:
         required: true
         content:
@@ -939,6 +961,9 @@ paths:
                 title: { type: string, maxLength: 500 }
                 icon: { type: string, nullable: true }
                 cover: { type: string, nullable: true }
+                kind: { $ref: '#/components/schemas/PageKind' }
+                taskStatus: { $ref: '#/components/schemas/TaskStatus' }
+                targetDate: { type: string, format: date, nullable: true, description: 'YYYY-MM-DD' }
       responses:
         '200':
           description: OK
@@ -947,6 +972,7 @@ paths:
               schema: { $ref: '#/components/schemas/PageSummary' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Validation' }
     delete:
       tags: [pages]
       operationId: purgePage
@@ -1923,6 +1949,67 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         archivedAt: { type: string, format: date-time, nullable: true }
+        kind: { $ref: '#/components/schemas/PageKind' }
+        taskStatus: { $ref: '#/components/schemas/TaskStatus' }
+        targetDate: { type: string, format: date, nullable: true, description: 'YYYY-MM-DD' }
+
+    PageKind:
+      type: string
+      nullable: true
+      enum: [project, milestone]
+      description: Absent/null for an ordinary page
+
+    TaskStatus:
+      type: string
+      nullable: true
+      enum: [todo, in_progress, done, canceled]
+      description: Set = the page is a task. Never set together with `kind`.
+
+    ProgressStatus:
+      type: string
+      enum: [planned, in_progress, done, overdue]
+      description: >-
+        Derived, in this order: `done` when there is at least one non-canceled task and all are done; `overdue` when
+        the target date is before today (server UTC); `in_progress` when any task is done or in progress; else
+        `planned`.
+
+    TaskCounts:
+      type: object
+      required: [total, todo, inProgress, done]
+      properties:
+        total: { type: integer, description: Tasks that are not canceled }
+        todo: { type: integer }
+        inProgress: { type: integer }
+        done: { type: integer }
+
+    MilestoneOverview:
+      type: object
+      required: [id, title, status, tasks]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        icon: { type: string, nullable: true }
+        targetDate: { type: string, format: date, nullable: true }
+        status: { $ref: '#/components/schemas/ProgressStatus' }
+        tasks: { $ref: '#/components/schemas/TaskCounts' }
+
+    ProjectOverview:
+      type: object
+      required: [id, title, workspace, memberCount, status, tasks, milestones, updatedAt]
+      properties:
+        id: { type: string, format: uuid, description: The project page }
+        title: { type: string }
+        icon: { type: string, nullable: true }
+        targetDate: { type: string, format: date, nullable: true }
+        workspace: { $ref: '#/components/schemas/Workspace' }
+        memberCount: { type: integer, description: Members of the project's workspace (1 = only the caller) }
+        status: { $ref: '#/components/schemas/ProgressStatus' }
+        tasks: { $ref: '#/components/schemas/TaskCounts', description: 'All tasks of the project, milestones included' }
+        milestones:
+          type: array
+          description: Ordered by target date (undated last), then tree position
+          items: { $ref: '#/components/schemas/MilestoneOverview' }
+        updatedAt: { type: string, format: date-time }
 
     PageRef:
       type: object

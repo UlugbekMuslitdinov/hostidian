@@ -1,8 +1,10 @@
 package githubsync
 
 import (
+	"bytes"
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -255,8 +257,10 @@ func TestAdoptsAnIssueWhoseLinkWasLost(t *testing.T) {
 	s.editLocal(sum.Id, nil, str("text"))
 	// The process died after opening the issue and before storing the link.
 	s.gh.addIssue("Orphan", "text\n\n"+PageMarker(sum.Id))
+	out := s.listen()
 
 	s.both()
+	s.awaitEvent(out, `"githubState":"open"`) // the adopted page now counts as a todo
 
 	if _, link := s.pageFor(1); link.PageID != sum.Id {
 		t.Fatalf("issue #1 linked to %s, want the existing page", link.PageID)
@@ -399,6 +403,83 @@ func TestPickedIconsSurviveStateChanges(t *testing.T) {
 	if *got.Icon != "🔥" {
 		t.Fatalf("sync replaced a chosen icon with %q", *got.Icon)
 	}
+}
+
+// lockedBuf collects an SSE stream written by another goroutine.
+type lockedBuf struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuf) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuf) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// listen collects the owner's event stream from now on.
+func (s *scenario) listen() *lockedBuf {
+	ctx, cancel := context.WithCancel(context.Background())
+	sub := s.broker.Subscribe(s.f.WS, s.owner, uuid.New())
+	out := &lockedBuf{}
+	go func() { _ = sub.Serve(ctx, out, func() error { return nil }, time.Hour) }()
+	s.t.Cleanup(func() { cancel(); sub.Close() })
+	return out
+}
+
+// awaitEvent fails unless the owner's event stream carries want within a few seconds.
+func (s *scenario) awaitEvent(out *lockedBuf, want string) {
+	s.t.Helper()
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if strings.Contains(out.String(), want) {
+			return
+		}
+	}
+	s.t.Fatalf("no event with %s; stream:\n%s", want, out.String())
+}
+
+func TestIssueStateChangesAreAnnouncedEvenWithAPickedIcon(t *testing.T) {
+	s := newScenario(t)
+	s.gh.addIssue("Fix login", "body")
+	s.both()
+	p, _ := s.pageFor(1)
+	if _, err := s.pages.Update(context.Background(), s.owner, p.ID, pages.UpdateInput{SetIcon: true, Icon: str("🔥")}); err != nil {
+		t.Fatal(err)
+	}
+	out := s.listen()
+
+	// pulled from GitHub: the page itself is untouched, only the hint says the todo/done fallback moved
+	s.gh.edit(1, func(i *ghIssue) { i.State = "closed" })
+	s.both()
+	s.awaitEvent(out, `"githubState":"closed"`)
+
+	// reopened from Hostidian
+	if err := s.engine.SetIssueState(context.Background(), s.owner, p.ID, "open"); err != nil {
+		t.Fatal(err)
+	}
+	s.awaitEvent(out, `"githubState":"open"`)
+}
+
+func TestNewIssueForAPickedIconPageIsAnnounced(t *testing.T) {
+	s := newScenario(t)
+	s.both() // creates the root page
+	conn, _ := s.f.Q.GetGithubConnection(context.Background(), s.conn.ID)
+	out := s.listen()
+	// the icon stays, so the summary never changes: only the hint says the page now counts as a todo
+	if _, _, err := s.pages.Create(context.Background(), s.owner, s.f.WS, pages.CreateInput{ParentID: conn.RootPageID, Title: "Plan Q4", Icon: str("🔥")}); err != nil {
+		t.Fatal(err)
+	}
+	s.both()
+	if s.gh.count("create issue") != 1 {
+		t.Fatal("no issue opened")
+	}
+	s.awaitEvent(out, `"githubState":"open"`)
 }
 
 func TestFailedItemsAreRecordedAndRetried(t *testing.T) {

@@ -48,7 +48,7 @@ func (q *Queries) DeleteGithubConnection(ctx context.Context, id uuid.UUID) (int
 }
 
 const findUnlinkedPageForGithubAdoption = `-- name: FindUnlinkedPageForGithubAdoption :one
-SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv FROM pages p
+SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, p.kind, p.task_status, p.target_date FROM pages p
 WHERE p.id = $1 AND p.workspace_id = $2 AND p.archived_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM github_issue_links l WHERE l.page_id = p.id)
 `
@@ -76,6 +76,9 @@ func (q *Queries) FindUnlinkedPageForGithubAdoption(ctx context.Context, arg Fin
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TitleTsv,
+		&i.Kind,
+		&i.TaskStatus,
+		&i.TargetDate,
 	)
 	return i, err
 }
@@ -641,7 +644,7 @@ func (q *Queries) ListGithubLinksForWorkspace(ctx context.Context, workspaceID u
 }
 
 const listNewGithubChildPages = `-- name: ListNewGithubChildPages :many
-SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv FROM pages p
+SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, p.kind, p.task_status, p.target_date FROM pages p
 WHERE p.parent_id = $1
   AND p.archived_at IS NULL
   AND btrim(p.title) <> ''
@@ -682,6 +685,9 @@ func (q *Queries) ListNewGithubChildPages(ctx context.Context, arg ListNewGithub
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.TitleTsv,
+			&i.Kind,
+			&i.TaskStatus,
+			&i.TargetDate,
 		); err != nil {
 			return nil, err
 		}

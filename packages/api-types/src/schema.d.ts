@@ -353,6 +353,26 @@ export interface paths {
         patch: operations["adminUpdateSettings"];
         trace?: never;
     };
+    "/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Progress of every project the caller can view, across all of their workspaces
+         * @description Projects are pages with `kind: project` (conventions §15). Only pages the caller can view are listed or counted. Ordered by workspace name, then project title.
+         */
+        get: operations["listProjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces": {
         parameters: {
             query?: never;
@@ -660,7 +680,10 @@ export interface paths {
         delete: operations["purgePage"];
         options?: never;
         head?: never;
-        /** Update title/icon/cover (needs `edit`) */
+        /**
+         * Update title/icon/cover and project properties (needs `edit`)
+         * @description `null` clears a nullable field, an absent field is left alone. `kind` and `taskStatus` are mutually exclusive on the resulting page (422 `validation_failed` otherwise); see conventions §15.
+         */
         patch: operations["updatePage"];
         trace?: never;
     };
@@ -1489,6 +1512,66 @@ export interface components {
             updatedAt: string;
             /** Format: date-time */
             archivedAt?: string | null;
+            kind?: components["schemas"]["PageKind"];
+            taskStatus?: components["schemas"]["TaskStatus"];
+            /**
+             * Format: date
+             * @description YYYY-MM-DD
+             */
+            targetDate?: string | null;
+        };
+        /**
+         * @description Absent/null for an ordinary page
+         * @enum {string|null}
+         */
+        PageKind: "project" | "milestone" | null;
+        /**
+         * @description Set = the page is a task. Never set together with `kind`.
+         * @enum {string|null}
+         */
+        TaskStatus: "todo" | "in_progress" | "done" | "canceled" | null;
+        /**
+         * @description Derived, in this order: `done` when there is at least one non-canceled task and all are done; `overdue` when the target date is before today (server UTC); `in_progress` when any task is done or in progress; else `planned`.
+         * @enum {string}
+         */
+        ProgressStatus: "planned" | "in_progress" | "done" | "overdue";
+        TaskCounts: {
+            /** @description Tasks that are not canceled */
+            total: number;
+            todo: number;
+            inProgress: number;
+            done: number;
+        };
+        MilestoneOverview: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            icon?: string | null;
+            /** Format: date */
+            targetDate?: string | null;
+            status: components["schemas"]["ProgressStatus"];
+            tasks: components["schemas"]["TaskCounts"];
+        };
+        ProjectOverview: {
+            /**
+             * Format: uuid
+             * @description The project page
+             */
+            id: string;
+            title: string;
+            icon?: string | null;
+            /** Format: date */
+            targetDate?: string | null;
+            workspace: components["schemas"]["Workspace"];
+            /** @description Members of the project's workspace (1 = only the caller) */
+            memberCount: number;
+            status: components["schemas"]["ProgressStatus"];
+            /** @description All tasks of the project, milestones included */
+            tasks: components["schemas"]["TaskCounts"];
+            /** @description Ordered by target date (undated last), then tree position */
+            milestones: components["schemas"]["MilestoneOverview"][];
+            /** Format: date-time */
+            updatedAt: string;
         };
         PageRef: {
             /** Format: uuid */
@@ -2344,6 +2427,26 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOverview"][];
+                };
+            };
+        };
+    };
     listWorkspaces: {
         parameters: {
             query?: never;
@@ -3060,6 +3163,13 @@ export interface operations {
                     title?: string;
                     icon?: string | null;
                     cover?: string | null;
+                    kind?: components["schemas"]["PageKind"];
+                    taskStatus?: components["schemas"]["TaskStatus"];
+                    /**
+                     * Format: date
+                     * @description YYYY-MM-DD
+                     */
+                    targetDate?: string | null;
                 };
             };
         };
@@ -3075,6 +3185,7 @@ export interface operations {
             };
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["Validation"];
         };
     };
     movePage: {

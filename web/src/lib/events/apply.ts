@@ -32,6 +32,15 @@ export function isPageSummary(value: unknown): value is PageSummary {
   );
 }
 
+/** Coalesce bursts (a status change per task while triaging) into one `GET /projects`. */
+const PROJECTS_REFRESH_MS = 1500;
+
+/** PageSummary fields the projects overview is built from. */
+const PROJECT_FIELDS = ["parentId", "title", "icon", "kind", "taskStatus", "targetDate"] as const;
+/** Content saves resend the summary with only updatedAt bumped: skip those. */
+const feedsProjects = (prev: PageSummary | undefined, next: PageSummary) =>
+  !prev || PROJECT_FIELDS.some((f) => (prev[f] ?? null) !== (next[f] ?? null));
+
 export type Scheduler = (key: QueryKey, delayMs?: number) => void;
 
 function listKeys(qc: QueryClient, workspaceId: string): QueryKey[] {
@@ -68,6 +77,10 @@ export function applyWorkspaceEvent(qc: QueryClient, event: WorkspaceEvent, sche
     schedule(qk.favorites(ws));
     schedule(qk.recent(ws));
   };
+  // Not optimistic, but local mutations refresh it in settle() anyway.
+  const refreshProjects = () => {
+    if (!localMutationsPending) schedule(qk.projects(), PROJECTS_REFRESH_MS);
+  };
   const pageId = event.pageId;
 
   switch (event.type) {
@@ -77,11 +90,20 @@ export function applyWorkspaceEvent(qc: QueryClient, event: WorkspaceEvent, sche
         qc.setQueryData<PageSummary[]>(qk.pages(ws), (old) => (old ? upsertPage(old, page) : old));
       }
       refreshLists();
+      refreshProjects();
       schedule(qk.githubIssues(ws), 2000); // a page created by the GitHub sync brings a new #number
       break;
     }
     case "page.updated": {
-      if (isPageSummary(event.data) && !localMutationsPending) patchEverywhere(qc, ws, event.data);
+      if (isPageSummary(event.data)) {
+        const next = event.data;
+        const prev = qc.getQueryData<PageSummary[]>(qk.pages(ws))?.find((p) => p.id === next.id);
+        // Compare before patching: only metadata changes feed the projects overview, content saves don't.
+        if (feedsProjects(prev, next)) refreshProjects();
+        if (!localMutationsPending) patchEverywhere(qc, ws, next);
+      } else if (typeof event.data === "object" && event.data !== null && "githubState" in event.data) {
+        refreshProjects(); // a linked issue opened/closed: the todo/done fallback of an untracked task moved
+      }
       if (pageId) schedule(qk.page(pageId), 1500); // "last edited by/at"
       schedule(qk.recent(ws), 3000);
       break;
@@ -89,6 +111,7 @@ export function applyWorkspaceEvent(qc: QueryClient, event: WorkspaceEvent, sche
     case "page.moved": {
       if (isPageSummary(event.data) && !localMutationsPending) patchEverywhere(qc, ws, event.data);
       refreshLists();
+      refreshProjects();
       break;
     }
     case "page.archived": {
@@ -101,12 +124,14 @@ export function applyWorkspaceEvent(qc: QueryClient, event: WorkspaceEvent, sche
       schedule(qk.trash(ws));
       if (pageId) schedule(qk.page(pageId));
       refreshLists();
+      refreshProjects();
       break;
     }
     case "page.restored": {
       schedule(qk.trash(ws));
       if (pageId) schedule(qk.page(pageId));
       refreshLists();
+      refreshProjects();
       break;
     }
     case "page.deleted": {
@@ -119,6 +144,7 @@ export function applyWorkspaceEvent(qc: QueryClient, event: WorkspaceEvent, sche
     }
     case "permissions.changed": {
       for (const key of [qk.pages(ws), qk.favorites(ws), qk.trash(ws), qk.recent(ws)]) schedule(key, 100);
+      schedule(qk.projects(), 100);
       if (pageId) {
         schedule(qk.page(pageId), 100);
         schedule(qk.pagePermissions(pageId), 100);
@@ -136,6 +162,7 @@ export function applyWorkspaceEvent(qc: QueryClient, event: WorkspaceEvent, sche
       schedule(qk.members(ws));
       schedule(qk.invites(ws));
       schedule(qk.me());
+      schedule(qk.projects()); // memberCount
       break;
     }
   }

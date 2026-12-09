@@ -30,6 +30,7 @@ func mcpHandler(s *Server) *mcp.Server {
 			Content:             contentService(s),
 			Comments:            commentsService(s),
 			Workspaces:          s.Workspaces,
+			Projects:            projectsService(s),
 			Collab:              applier,
 			ResourceMetadataURL: s.oauthResourceMetadataURL(),
 			OnAuthenticated: func(r *http.Request, userID uuid.UUID) {
