@@ -43,6 +43,7 @@ export function GithubBar({
     onSuccess: (next) => {
       qc.setQueryData<PageDetail>(qk.page(pageId), (old) => (old ? { ...old, github: next } : old));
       void qc.invalidateQueries({ queryKey: qk.githubIssues(workspace.id) });
+      void qc.invalidateQueries({ queryKey: qk.projects() }); // issue state is the todo/done fallback
     },
     onError: (e) => toast.error("Couldn't update the GitHub issue", { description: errorMessage(e) }),
   });

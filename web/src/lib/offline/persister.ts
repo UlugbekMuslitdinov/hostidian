@@ -57,7 +57,7 @@ export function createIdbKeyValueStore(dbName = OFFLINE_DB_NAME, storeName = "kv
 // ------------------------------------------------------------------ what gets persisted
 
 /** Roots of the query keys in lib/api/keys.ts that are worth keeping on the device. */
-const PERSISTED_ROOTS: ReadonlySet<unknown> = new Set(["me", "instance", "workspace", "page"]);
+const PERSISTED_ROOTS: ReadonlySet<unknown> = new Set(["me", "instance", "workspace", "page", "projects"]);
 /** `["workspace", id, <segment>]` segments that are ephemeral or sensitive. */
 const SKIPPED_WORKSPACE_SEGMENTS: ReadonlySet<unknown> = new Set(["search", "invites"]);
 /** `["page", id, <segment>]` segments that are only useful online (share links, grants). */

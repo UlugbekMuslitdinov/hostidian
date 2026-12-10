@@ -138,7 +138,7 @@ sub AS (
     FROM pages c JOIN sub ON c.parent_id = sub.id JOIN roles r ON r.page_id = c.id
     WHERE c.archived_at IS NULL
 )
-SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, COALESCE(pc.markdown, '')::text AS markdown
+SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, p.kind, p.task_status, p.target_date, COALESCE(pc.markdown, '')::text AS markdown
 FROM sub
 JOIN pages p ON p.id = sub.id
 LEFT JOIN page_content pc ON pc.page_id = p.id
@@ -182,6 +182,9 @@ func (q *Queries) ListSubtreeForExport(ctx context.Context, arg ListSubtreeForEx
 			&i.Page.CreatedAt,
 			&i.Page.UpdatedAt,
 			&i.Page.TitleTsv,
+			&i.Page.Kind,
+			&i.Page.TaskStatus,
+			&i.Page.TargetDate,
 			&i.Markdown,
 		); err != nil {
 			return nil, err
@@ -200,7 +203,7 @@ WITH roles AS MATERIALIZED (
     FROM effective_page_roles($1::uuid, $2::uuid) AS r(page_id, role_rank)
     WHERE r.role_rank >= 1
 )
-SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, COALESCE(pc.markdown, '')::text AS markdown
+SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, p.kind, p.task_status, p.target_date, COALESCE(pc.markdown, '')::text AS markdown
 FROM pages p
 JOIN roles r ON r.page_id = p.id
 LEFT JOIN page_content pc ON pc.page_id = p.id
@@ -243,6 +246,9 @@ func (q *Queries) ListWorkspaceForExport(ctx context.Context, arg ListWorkspaceF
 			&i.Page.CreatedAt,
 			&i.Page.UpdatedAt,
 			&i.Page.TitleTsv,
+			&i.Page.Kind,
+			&i.Page.TaskStatus,
+			&i.Page.TargetDate,
 			&i.Markdown,
 		); err != nil {
 			return nil, err

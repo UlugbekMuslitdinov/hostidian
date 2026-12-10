@@ -420,13 +420,13 @@ func (s *Service) runImport(jobID, workspaceID, userID uuid.UUID, parentID *uuid
 			msg = err.Error()
 		}
 		_, _ = s.q.FinishImportJob(ctx, sqlcgen.FinishImportJobParams{
-			ID: jobID, Status: string(gen.Failed), Total: res.total, Processed: res.processed, Error: &msg,
+			ID: jobID, Status: string(gen.ImportJobStatusFailed), Total: res.total, Processed: res.processed, Error: &msg,
 		})
 		return
 	}
 	payload, _ := json.Marshal(map[string]any{"rootPageIds": res.roots, "warnings": res.warnings})
 	_, err = s.q.FinishImportJob(ctx, sqlcgen.FinishImportJobParams{
-		ID: jobID, Status: string(gen.Done), Total: res.total, Processed: res.processed, Result: payload,
+		ID: jobID, Status: string(gen.ImportJobStatusDone), Total: res.total, Processed: res.processed, Result: payload,
 	})
 	if err != nil {
 		s.log.Error("finish import job", "job", jobID, "err", err)

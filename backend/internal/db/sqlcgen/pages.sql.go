@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addFavorite = `-- name: AddFavorite :exec
@@ -133,7 +134,8 @@ WITH m AS (
     FROM unnest($7::uuid[]) WITH ORDINALITY AS o(old_id, n)
     JOIN unnest($8::uuid[]) WITH ORDINALITY AS nw(new_id, n) ON o.n = nw.n
 )
-INSERT INTO pages (id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by)
+INSERT INTO pages (id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by,
+                   kind, task_status, target_date)
 SELECT m.new_id,
        p.workspace_id,
        CASE WHEN p.id = $1::uuid THEN $2::uuid ELSE pm.new_id END,
@@ -143,7 +145,10 @@ SELECT m.new_id,
        CASE WHEN p.id = $1::uuid THEN $4::text ELSE p.position END,
        CASE WHEN p.id = $1::uuid THEN $5::text ELSE 'workspace' END,
        $6::uuid,
-       $6::uuid
+       $6::uuid,
+       p.kind,
+       p.task_status,
+       p.target_date
 FROM m
 JOIN pages p ON p.id = m.old_id
 LEFT JOIN m pm ON pm.old_id = p.parent_id
@@ -206,7 +211,7 @@ func (q *Queries) DeletePagePermission(ctx context.Context, arg DeletePagePermis
 }
 
 const getPage = `-- name: GetPage :one
-SELECT id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv FROM pages WHERE id = $1
+SELECT id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv, kind, task_status, target_date FROM pages WHERE id = $1
 `
 
 func (q *Queries) GetPage(ctx context.Context, id uuid.UUID) (Page, error) {
@@ -227,12 +232,15 @@ func (q *Queries) GetPage(ctx context.Context, id uuid.UUID) (Page, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TitleTsv,
+		&i.Kind,
+		&i.TaskStatus,
+		&i.TargetDate,
 	)
 	return i, err
 }
 
 const getPageForUpdate = `-- name: GetPageForUpdate :one
-SELECT id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv FROM pages WHERE id = $1 FOR UPDATE
+SELECT id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv, kind, task_status, target_date FROM pages WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetPageForUpdate(ctx context.Context, id uuid.UUID) (Page, error) {
@@ -253,6 +261,9 @@ func (q *Queries) GetPageForUpdate(ctx context.Context, id uuid.UUID) (Page, err
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TitleTsv,
+		&i.Kind,
+		&i.TaskStatus,
+		&i.TargetDate,
 	)
 	return i, err
 }
@@ -265,7 +276,7 @@ WITH roles AS MATERIALIZED (
         (SELECT x.workspace_id FROM pages x WHERE x.id = $1), $2::uuid,
         COALESCE((SELECT ARRAY[x.id, x.parent_id] FROM pages x WHERE x.id = $1), '{}'::uuid[])) AS r(page_id, role_rank)
 )
-SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, r.role_rank, COALESCE(pr.role_rank >= 1, false)::boolean AS parent_visible
+SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, p.kind, p.task_status, p.target_date, r.role_rank, COALESCE(pr.role_rank >= 1, false)::boolean AS parent_visible
 FROM pages p
 JOIN roles r ON r.page_id = p.id AND r.role_rank >= 1
 LEFT JOIN roles pr ON pr.page_id = p.parent_id
@@ -303,6 +314,9 @@ func (q *Queries) GetPageSummary(ctx context.Context, arg GetPageSummaryParams) 
 		&i.Page.CreatedAt,
 		&i.Page.UpdatedAt,
 		&i.Page.TitleTsv,
+		&i.Page.Kind,
+		&i.Page.TaskStatus,
+		&i.Page.TargetDate,
 		&i.RoleRank,
 		&i.ParentVisible,
 	)
@@ -310,7 +324,7 @@ func (q *Queries) GetPageSummary(ctx context.Context, arg GetPageSummaryParams) 
 }
 
 const getPagesByIDs = `-- name: GetPagesByIDs :many
-SELECT id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv FROM pages WHERE id = ANY($1::uuid[]) ORDER BY position COLLATE "C", id
+SELECT id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv, kind, task_status, target_date FROM pages WHERE id = ANY($1::uuid[]) ORDER BY position COLLATE "C", id
 `
 
 func (q *Queries) GetPagesByIDs(ctx context.Context, ids []uuid.UUID) ([]Page, error) {
@@ -337,6 +351,9 @@ func (q *Queries) GetPagesByIDs(ctx context.Context, ids []uuid.UUID) ([]Page, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.TitleTsv,
+			&i.Kind,
+			&i.TaskStatus,
+			&i.TargetDate,
 		); err != nil {
 			return nil, err
 		}
@@ -350,9 +367,9 @@ func (q *Queries) GetPagesByIDs(ctx context.Context, ids []uuid.UUID) ([]Page, e
 
 const getRootPage = `-- name: GetRootPage :one
 WITH RECURSIVE chain AS (
-    SELECT p0.id, p0.workspace_id, p0.parent_id, p0.title, p0.icon, p0.cover, p0.position, p0.visibility, p0.created_by, p0.last_edited_by, p0.archived_at, p0.created_at, p0.updated_at, p0.title_tsv FROM pages p0 WHERE p0.id = $1
+    SELECT p0.id, p0.workspace_id, p0.parent_id, p0.title, p0.icon, p0.cover, p0.position, p0.visibility, p0.created_by, p0.last_edited_by, p0.archived_at, p0.created_at, p0.updated_at, p0.title_tsv, p0.kind, p0.task_status, p0.target_date FROM pages p0 WHERE p0.id = $1
     UNION ALL
-    SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv FROM pages p JOIN chain ON p.id = chain.parent_id
+    SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, p.kind, p.task_status, p.target_date FROM pages p JOIN chain ON p.id = chain.parent_id
 )
 SELECT chain.id, chain.visibility, chain.created_by FROM chain WHERE chain.parent_id IS NULL
 `
@@ -372,9 +389,11 @@ func (q *Queries) GetRootPage(ctx context.Context, pageID uuid.UUID) (GetRootPag
 }
 
 const insertPage = `-- name: InsertPage :one
-INSERT INTO pages (id, workspace_id, parent_id, title, icon, position, visibility, created_by, last_edited_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-RETURNING id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv
+INSERT INTO pages (id, workspace_id, parent_id, title, icon, position, visibility, created_by, last_edited_by,
+                   kind, task_status, target_date)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8,
+        $9, $10, $11)
+RETURNING id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv, kind, task_status, target_date
 `
 
 type InsertPageParams struct {
@@ -386,6 +405,9 @@ type InsertPageParams struct {
 	Position    string
 	Visibility  string
 	CreatedBy   uuid.UUID
+	Kind        *string
+	TaskStatus  *string
+	TargetDate  pgtype.Date
 }
 
 func (q *Queries) InsertPage(ctx context.Context, arg InsertPageParams) (Page, error) {
@@ -398,6 +420,9 @@ func (q *Queries) InsertPage(ctx context.Context, arg InsertPageParams) (Page, e
 		arg.Position,
 		arg.Visibility,
 		arg.CreatedBy,
+		arg.Kind,
+		arg.TaskStatus,
+		arg.TargetDate,
 	)
 	var i Page
 	err := row.Scan(
@@ -415,6 +440,9 @@ func (q *Queries) InsertPage(ctx context.Context, arg InsertPageParams) (Page, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TitleTsv,
+		&i.Kind,
+		&i.TaskStatus,
+		&i.TargetDate,
 	)
 	return i, err
 }
@@ -538,7 +566,7 @@ WITH roles AS MATERIALIZED (
     FROM effective_page_roles($2::uuid, $1::uuid) AS r(page_id, role_rank)
     WHERE r.role_rank >= 1
 )
-SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, r.role_rank, (pr.page_id IS NOT NULL)::boolean AS parent_visible
+SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, p.kind, p.task_status, p.target_date, r.role_rank, (pr.page_id IS NOT NULL)::boolean AS parent_visible
 FROM favorites f
 JOIN pages p ON p.id = f.page_id
 JOIN roles r ON r.page_id = p.id
@@ -582,6 +610,9 @@ func (q *Queries) ListFavoritePages(ctx context.Context, arg ListFavoritePagesPa
 			&i.Page.CreatedAt,
 			&i.Page.UpdatedAt,
 			&i.Page.TitleTsv,
+			&i.Page.Kind,
+			&i.Page.TaskStatus,
+			&i.Page.TargetDate,
 			&i.RoleRank,
 			&i.ParentVisible,
 		); err != nil {
@@ -601,7 +632,7 @@ WITH roles AS MATERIALIZED (
     FROM effective_page_roles($1::uuid, $3::uuid) AS r(page_id, role_rank)
     WHERE r.role_rank >= 1
 )
-SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, r.role_rank, (pr.page_id IS NOT NULL)::boolean AS parent_visible
+SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, p.kind, p.task_status, p.target_date, r.role_rank, (pr.page_id IS NOT NULL)::boolean AS parent_visible
 FROM pages p
 JOIN roles r ON r.page_id = p.id
 LEFT JOIN roles pr ON pr.page_id = p.parent_id
@@ -646,6 +677,9 @@ func (q *Queries) ListRecentPages(ctx context.Context, arg ListRecentPagesParams
 			&i.Page.CreatedAt,
 			&i.Page.UpdatedAt,
 			&i.Page.TitleTsv,
+			&i.Page.Kind,
+			&i.Page.TaskStatus,
+			&i.Page.TargetDate,
 			&i.RoleRank,
 			&i.ParentVisible,
 		); err != nil {
@@ -694,7 +728,7 @@ WITH roles AS MATERIALIZED (
     FROM effective_page_roles($1::uuid, $2::uuid) AS r(page_id, role_rank)
     WHERE r.role_rank >= 4
 )
-SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, r.role_rank, false::boolean AS parent_visible
+SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, p.kind, p.task_status, p.target_date, r.role_rank, false::boolean AS parent_visible
 FROM pages p
 JOIN roles r ON r.page_id = p.id
 LEFT JOIN pages par ON par.id = p.parent_id
@@ -740,6 +774,9 @@ func (q *Queries) ListTrash(ctx context.Context, arg ListTrashParams) ([]ListTra
 			&i.Page.CreatedAt,
 			&i.Page.UpdatedAt,
 			&i.Page.TitleTsv,
+			&i.Page.Kind,
+			&i.Page.TaskStatus,
+			&i.Page.TargetDate,
 			&i.RoleRank,
 			&i.ParentVisible,
 		); err != nil {
@@ -812,7 +849,7 @@ WITH roles AS MATERIALIZED (
     FROM effective_page_roles($1::uuid, $2::uuid) AS r(page_id, role_rank)
     WHERE r.role_rank >= 1
 )
-SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, r.role_rank, (pr.page_id IS NOT NULL)::boolean AS parent_visible
+SELECT p.id, p.workspace_id, p.parent_id, p.title, p.icon, p.cover, p.position, p.visibility, p.created_by, p.last_edited_by, p.archived_at, p.created_at, p.updated_at, p.title_tsv, p.kind, p.task_status, p.target_date, r.role_rank, (pr.page_id IS NOT NULL)::boolean AS parent_visible
 FROM pages p
 JOIN roles r ON r.page_id = p.id
 LEFT JOIN roles pr ON pr.page_id = p.parent_id
@@ -855,6 +892,9 @@ func (q *Queries) ListVisiblePages(ctx context.Context, arg ListVisiblePagesPara
 			&i.Page.CreatedAt,
 			&i.Page.UpdatedAt,
 			&i.Page.TitleTsv,
+			&i.Page.Kind,
+			&i.Page.TaskStatus,
+			&i.Page.TargetDate,
 			&i.RoleRank,
 			&i.ParentVisible,
 		); err != nil {
@@ -929,7 +969,7 @@ func (q *Queries) LockWorkspaceTree(ctx context.Context, workspaceID string) err
 const movePage = `-- name: MovePage :one
 UPDATE pages SET parent_id = $1, position = $2, visibility = $3, updated_at = now()
 WHERE id = $4
-RETURNING id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv
+RETURNING id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv, kind, task_status, target_date
 `
 
 type MovePageParams struct {
@@ -962,6 +1002,9 @@ func (q *Queries) MovePage(ctx context.Context, arg MovePageParams) (Page, error
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TitleTsv,
+		&i.Kind,
+		&i.TaskStatus,
+		&i.TargetDate,
 	)
 	return i, err
 }
@@ -1018,7 +1061,7 @@ func (q *Queries) RestoreSubtree(ctx context.Context, arg RestoreSubtreeParams) 
 }
 
 const setPageVisibility = `-- name: SetPageVisibility :one
-UPDATE pages SET visibility = $1, updated_at = now() WHERE id = $2 RETURNING id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv
+UPDATE pages SET visibility = $1, updated_at = now() WHERE id = $2 RETURNING id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv, kind, task_status, target_date
 `
 
 type SetPageVisibilityParams struct {
@@ -1044,6 +1087,9 @@ func (q *Queries) SetPageVisibility(ctx context.Context, arg SetPageVisibilityPa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TitleTsv,
+		&i.Kind,
+		&i.TaskStatus,
+		&i.TargetDate,
 	)
 	return i, err
 }
@@ -1113,20 +1159,29 @@ UPDATE pages SET
     title          = COALESCE($1, title),
     icon           = CASE WHEN $2::boolean THEN $3 ELSE icon END,
     cover          = CASE WHEN $4::boolean THEN $5 ELSE cover END,
-    last_edited_by = $6,
+    kind           = CASE WHEN $6::boolean THEN $7 ELSE kind END,
+    task_status    = CASE WHEN $8::boolean THEN $9 ELSE task_status END,
+    target_date    = CASE WHEN $10::boolean THEN $11::date ELSE target_date END,
+    last_edited_by = $12,
     updated_at     = now()
-WHERE id = $7
-RETURNING id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv
+WHERE id = $13
+RETURNING id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by, archived_at, created_at, updated_at, title_tsv, kind, task_status, target_date
 `
 
 type UpdatePageMetaParams struct {
-	Title    *string
-	SetIcon  bool
-	Icon     *string
-	SetCover bool
-	Cover    *string
-	EditorID *uuid.UUID
-	ID       uuid.UUID
+	Title         *string
+	SetIcon       bool
+	Icon          *string
+	SetCover      bool
+	Cover         *string
+	SetKind       bool
+	Kind          *string
+	SetTaskStatus bool
+	TaskStatus    *string
+	SetTargetDate bool
+	TargetDate    pgtype.Date
+	EditorID      *uuid.UUID
+	ID            uuid.UUID
 }
 
 // ---------------------------------------------------------------- mutation helpers
@@ -1137,6 +1192,12 @@ func (q *Queries) UpdatePageMeta(ctx context.Context, arg UpdatePageMetaParams) 
 		arg.Icon,
 		arg.SetCover,
 		arg.Cover,
+		arg.SetKind,
+		arg.Kind,
+		arg.SetTaskStatus,
+		arg.TaskStatus,
+		arg.SetTargetDate,
+		arg.TargetDate,
 		arg.EditorID,
 		arg.ID,
 	)
@@ -1156,6 +1217,9 @@ func (q *Queries) UpdatePageMeta(ctx context.Context, arg UpdatePageMetaParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TitleTsv,
+		&i.Kind,
+		&i.TaskStatus,
+		&i.TargetDate,
 	)
 	return i, err
 }

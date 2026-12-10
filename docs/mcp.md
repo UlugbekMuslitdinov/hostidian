@@ -18,7 +18,7 @@ copy the token. **It is shown once**; Hostidian only keeps a hash. (The same is 
 
 | Choice | Meaning |
 |---|---|
-| **Scope `read`** | search and read only (`list_workspaces`, `search_pages`, `list_pages`, `get_page`, `get_backlinks`, `list_comments`) |
+| **Scope `read`** | search and read only (`list_workspaces`, `search_pages`, `list_pages`, `get_page`, `get_backlinks`, `list_comments`, `list_projects`) |
 | **Scope `write`** | additionally create, edit, move, archive pages and add comments |
 | **Workspace** | optional: the token only works inside that one workspace (other workspaces and their pages simply do not exist for it) |
 | **Expiry** | optional, 1 to 365 days; after that the token stops working |
@@ -116,18 +116,27 @@ Failures come back as MCP tool errors (`isError: true`) whose text starts with t
 |---|---|---|---|
 | `list_workspaces` | read | - | Workspaces you (and the token) can access, with your role |
 | `search_pages` | read | `workspace_id`, `query`, `mode?` (`full`\|`title`), `limit?` (1-50, default 20) | Ranked search with snippets (`**match**`) |
-| `list_pages` | read | `workspace_id`, `parent_id?` | Flat list with `parentId` (max 500); `parent_id` limits it to the pages below that page |
-| `get_page` | read | `page_id` | `{id, title, icon, role, breadcrumbs, updatedAt, markdown}` (Markdown capped at 1 MB) |
+| `list_pages` | read | `workspace_id`, `parent_id?` | Flat list with `parentId` (max 500); `parent_id` limits it to the pages below that page. Includes `kind`, `taskStatus`, `targetDate` when set |
+| `get_page` | read | `page_id` | `{id, title, icon, role, breadcrumbs, updatedAt, markdown}` plus `kind`, `taskStatus`, `targetDate` when set (Markdown capped at 1 MB) |
 | `get_backlinks` | read | `page_id` | Pages that link to it |
 | `list_comments` | read | `page_id`, `include_resolved?` | Comment threads |
-| `create_page` | write | `workspace_id`, `title`, `parent_id?`, `icon?`, `markdown?` | New page, optionally with a body |
-| `update_page` | write | `page_id`, `title?`, `icon?` | Rename / change icon (`""` removes it) |
+| `list_projects` | read | `workspace_id?` | Progress of every project you can see (the `GET /api/projects` overview): status, target date, task counts, milestones |
+| `create_page` | write | `workspace_id`, `title`, `parent_id?`, `icon?`, `markdown?`, `kind?`, `task_status?`, `target_date?` | New page, optionally with a body and project properties |
+| `update_page` | write | `page_id`, `title?`, `icon?`, `kind?`, `task_status?`, `target_date?` | Rename / change icon or project properties (`""` removes any of them except the title) |
 | `edit_page_content` | write | `page_id`, `mode` (`replace`\|`append`\|`prepend`), `markdown` | Edit the body through the live document; returns the resulting Markdown |
 | `move_page` | write | `page_id`, `parent_id?`, `after_id?` | Reparent / reorder (no `parent_id` = top level) |
 | `archive_page` | write | `page_id` | Move to the Trash (recoverable; there is **no** hard-delete tool) |
 | `add_comment` | write | `page_id`, `body`, `block_id?`, `thread_id?` | New thread (default: first block) or reply with `thread_id` |
 
 Also available as a resource: `hostidian://pages/{page_id}` returns a page as Markdown.
+
+**Projects.** Projects, milestones and tasks are ordinary pages with three properties (see `docs/projects.md`):
+`kind` (`project` or `milestone`), `task_status` (`todo`, `in_progress`, `done`, `canceled`; set = the page is a task)
+and `target_date` (`YYYY-MM-DD`). A page is never both a project/milestone and a task. To plan work, create a project
+page, milestones below it and tasks below those (or directly below the project), then move tasks along with
+`update_page {task_status}`. A task counts toward its nearest project above it and, if there is one in between, its
+nearest milestone; canceled tasks are not counted. `list_projects` returns the resulting progress, limited like every
+other tool to the pages you can see and to the token's workspace.
 
 **Markdown dialect.** Plain GitHub-flavoured Markdown plus the Hostidian extensions of `docs/conventions.md` section 8:
 page links `[[hostidian:<page_id>|Title]]`, files `/api/files/<attachment_id>`, callouts `> [!note] text`

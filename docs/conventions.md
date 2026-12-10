@@ -70,7 +70,7 @@ Related: `api/openapi.yaml` (public REST API), `api/internal.yaml` (service-to-s
 event: page.updated
 data: {"type":"page.updated","workspaceId":"…","pageId":"…","actorId":"…","at":"…","data":{…}}
 ```
-Event types: `page.created`, `page.updated` (metadata or content changed; `data` is a `PageSummary` when metadata changed), `page.moved`, `page.archived`, `page.restored`, `page.deleted`, `permissions.changed` (client must refetch the tree), `comment.created`, `comment.updated`, `comment.resolved`, `comment.deleted` (`data: {threadId}`), `member.changed`.
+Event types: `page.created`, `page.updated` (metadata or content changed; `data` is a `PageSummary` when metadata changed, or `{githubState}` when a page was linked to a GitHub issue or the issue opened/closed), `page.moved`, `page.archived`, `page.restored`, `page.deleted`, `permissions.changed` (client must refetch the tree), `comment.created`, `comment.updated`, `comment.resolved`, `comment.deleted` (`data: {threadId}`), `member.changed`.
 
 Rules: (1) **never send an event about a page the subscriber cannot view** (the broker checks the resolver; on `permissions.changed` it re-evaluates); (2) events are hints — on reconnect clients refetch; no replay/`Last-Event-ID`; (3) the in-process broker is single-instance (no Redis in v1).
 
@@ -144,7 +144,8 @@ Stored in `page_content.markdown` (GitHub-flavoured, from BlockNote's `blocksToM
   - Errors on these endpoints use RFC 6749 JSON (`{"error", "error_description"}`) or the consent page, not the §1 envelope.
 - **Tools** (names/inputs are a stable API; JSON-schema inputs; every tool sets MCP annotations `readOnlyHint` / `destructiveHint` / `idempotentHint` honestly):
   - read: `list_workspaces`, `search_pages {workspace_id, query, mode?: full|title, limit?}`, `list_pages {workspace_id, parent_id?}` (flat tree, capped at 500), `get_page {page_id}` → `{id, title, icon, role, breadcrumbs, updatedAt, markdown}`, `get_backlinks {page_id}`, `list_comments {page_id, include_resolved?}`.
-  - write: `create_page {workspace_id, title, parent_id?, icon?, markdown?}`, `update_page {page_id, title?, icon?}`, `edit_page_content {page_id, mode: replace|append|prepend, markdown}`, `move_page {page_id, parent_id?, after_id?}`, `archive_page {page_id}` (recoverable from Trash — there is **no** hard-delete tool), `add_comment {page_id, body, block_id?, thread_id?}`.
+  - projects (§15): `list_projects {workspace_id?}` (read) → the `GET /projects` overview; `get_page`/`list_pages` output includes `kind`, `taskStatus`, `targetDate` when set (inputs stay snake_case).
+  - write: `create_page {workspace_id, title, parent_id?, icon?, markdown?, kind?, task_status?, target_date?}`, `update_page {page_id, title?, icon?, kind?, task_status?, target_date?}` (for the three project fields `""` clears), `edit_page_content {page_id, mode: replace|append|prepend, markdown}`, `move_page {page_id, parent_id?, after_id?}`, `archive_page {page_id}` (recoverable from Trash — there is **no** hard-delete tool), `add_comment {page_id, body, block_id?, thread_id?}`.
   - Resources (optional): `hostidian://pages/{page_id}` → the page as Markdown.
 - **Content writes go through the live document**: `edit_page_content` and the initial `markdown` of `create_page` call collab `POST /internal/apply-markdown` (see `api/internal.yaml`) so open editors see the change immediately and it merges as a normal Yjs transaction. The API never writes `page_documents`/`page_content` directly for an agent edit. Titles/icons/moves/archives use the same page service as REST (so SSE events, permission revocation hooks and tree ordering are identical). Markdown dialect = conventions §8 (page links `[[hostidian:<id>|Title]]`, files `/api/files/<id>`).
 - **Reads** come from `page_content.markdown`, which can lag live typing by up to ~10 s; tool descriptions say so. Results are capped (search ≤ 50, lists ≤ 500, markdown ≤ 1 MB per call) and say when truncated.
@@ -160,4 +161,15 @@ User guide: `docs/github-sync.md`. The rules other code must respect:
 - Hidden markers `<!-- hostidian:page:<uuid> -->` (issue bodies) and `<!-- hostidian:comment:<uuid> -->` (comments) identify what Hostidian itself created; they are stripped before hashing or displaying.
 - `POST /api/integrations/github/webhook/{connectionId}` is outside the OpenAPI contract and the session/CSRF stack; it requires a valid `X-Hub-Signature-256`.
 - Page icons `🟢`/`🟣` are owned by the sync only while the page has no other icon.
+
+## 15. Projects, milestones and tasks
+
+User guide: `docs/projects.md`. Projects are ordinary pages with typed properties (migration `00006`), so sharing, permissions, search and the tree need nothing new (events: one `page.updated` payload, below; MCP: `list_projects`, §13):
+
+- `pages.kind` `project | milestone | NULL`, `pages.task_status` `todo | in_progress | done | canceled | NULL` (set = the page is a task), `pages.target_date` (`date`, JSON `YYYY-MM-DD`). `kind` and `task_status` are never both set (DB check; the API answers 422). Changing them needs `edit`, like the title, and emits `page.updated` with the `PageSummary`.
+- A **task** counts toward its nearest `project` ancestor (a nested project starts its own count) and, when there is one between them, its nearest `milestone` ancestor. Milestones outside any project and tasks outside any project are not counted. Archived pages never count.
+- A page synced with a GitHub issue (§14) whose `task_status` is NULL counts as a task with `todo` (issue open) or `done` (issue closed), from `github_issue_links.base_state`. An explicit `task_status` wins. The sync itself does not write `task_status`. Since `PageSummary` does not carry `base_state`, linking a page and every state change emit `page.updated` with `data: {githubState}` (§5) so overviews refresh — the one event this feature adds.
+- **Visibility:** `GET /projects` (and MCP `list_projects`) iterates the caller's workspaces (an MCP token restricted to one workspace sees only that one) and goes through `effective_page_roles` per workspace: projects, milestones and tasks the caller cannot view are neither listed nor counted.
+- **Progress:** `total` excludes canceled tasks; done % = `done / total` (0 tasks = no percentage). Status (`ProgressStatus`) is derived on the server by one Go function shared by REST and MCP, in this order: `done` (total > 0 and done = total), `overdue` (target date before today, UTC), `in_progress` (any task done or in progress), `planned`.
+- Duplicating a page copies `kind`, `task_status`, `target_date`. Export/import ignores them in v1.
 

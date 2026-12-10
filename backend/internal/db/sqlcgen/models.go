@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type ApiToken struct {
@@ -180,6 +181,9 @@ type Page struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	TitleTsv     interface{}
+	Kind         *string
+	TaskStatus   *string
+	TargetDate   pgtype.Date
 }
 
 type PageContent struct {

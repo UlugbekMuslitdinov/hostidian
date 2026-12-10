@@ -140,9 +140,12 @@ func (s *Server) UpdatePage(w http.ResponseWriter, r *http.Request, pageId gen.P
 		return
 	}
 	body, err := decodeJSON[struct {
-		Title *string          `json:"title"`
-		Icon  optional[string] `json:"icon"`  // present-but-null clears
-		Cover optional[string] `json:"cover"` // present-but-null clears
+		Title      *string          `json:"title"`
+		Icon       optional[string] `json:"icon"`  // present-but-null clears
+		Cover      optional[string] `json:"cover"` // present-but-null clears
+		Kind       optional[string] `json:"kind"`
+		TaskStatus optional[string] `json:"taskStatus"`
+		TargetDate optional[string] `json:"targetDate"`
 	}](w, r)
 	if err != nil {
 		s.writeError(w, r, err)
@@ -150,6 +153,8 @@ func (s *Server) UpdatePage(w http.ResponseWriter, r *http.Request, pageId gen.P
 	}
 	page, err := s.Pages.Update(r.Context(), p.User.ID, pageId, pages.UpdateInput{
 		Title: body.Title, SetIcon: body.Icon.Set, Icon: body.Icon.Value, SetCover: body.Cover.Set, Cover: body.Cover.Value,
+		SetKind: body.Kind.Set, Kind: body.Kind.Value, SetTaskStatus: body.TaskStatus.Set, TaskStatus: body.TaskStatus.Value,
+		SetTargetDate: body.TargetDate.Set, TargetDate: body.TargetDate.Value,
 	})
 	if err != nil {
 		s.writeError(w, r, err)

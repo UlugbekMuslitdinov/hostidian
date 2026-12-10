@@ -24,6 +24,40 @@ describe("applyWorkspaceEvent", () => {
     expect(schedule).toHaveBeenCalledWith(qk.page("p"), expect.any(Number));
   });
 
+  it("refreshes the projects overview on metadata changes, not on content edits", () => {
+    const qc = makeTestQueryClient();
+    const page = makePage({ id: "p", workspaceId: WS });
+    const scheduledProjects = (schedule: ReturnType<typeof vi.fn>) =>
+      schedule.mock.calls.some((c) => JSON.stringify(c[0]) === JSON.stringify(qk.projects()));
+
+    qc.setQueryData(qk.pages(WS), [page]);
+    // A content save resends the same summary with only updatedAt bumped (content.Service.Ingest).
+    const saved = { ...page, updatedAt: "2026-10-09T12:05:00Z" };
+    const content = vi.fn();
+    applyWorkspaceEvent(qc, event("page.updated", { pageId: "p", data: saved }), content);
+    expect(scheduledProjects(content)).toBe(false);
+
+    const issue = vi.fn();
+    applyWorkspaceEvent(qc, event("page.updated", { pageId: "p", data: { githubState: "closed" } }), issue);
+    expect(scheduledProjects(issue)).toBe(true);
+
+    const types = [
+      "page.created",
+      "page.updated",
+      "page.moved",
+      "page.archived",
+      "page.restored",
+      "permissions.changed",
+      "member.changed",
+    ] as const;
+    for (const type of types) {
+      qc.setQueryData(qk.pages(WS), [page]); // page.created upserts the changed summary
+      const schedule = vi.fn();
+      applyWorkspaceEvent(qc, event(type, { pageId: "p", data: { ...page, taskStatus: "done", updatedAt: "2026-10-09T12:10:00Z" } }), schedule);
+      expect(scheduledProjects(schedule), type).toBe(true);
+    }
+  });
+
   it("page.created inserts unknown pages and does not duplicate known ones", () => {
     const qc = makeTestQueryClient();
     const existing = makePage({ id: "a", workspaceId: WS });

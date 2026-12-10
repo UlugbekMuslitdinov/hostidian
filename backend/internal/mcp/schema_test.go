@@ -11,6 +11,8 @@ func TestInputSchemasSuitStrictClients(t *testing.T) {
 	for name, raw := range map[string]any{
 		"list_workspaces": inputSchema[listWorkspacesIn](),
 		"update_page":     inputSchema[updatePageIn](),
+		"create_page":     inputSchema[createPageIn](),
+		"list_projects":   inputSchema[listProjectsIn](),
 	} {
 		b, err := json.Marshal(raw)
 		if err != nil {

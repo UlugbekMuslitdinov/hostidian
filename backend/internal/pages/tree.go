@@ -102,6 +102,10 @@ type CreateInput struct {
 	Visibility *string
 	AfterID    *uuid.UUID
 	BeforeID   *uuid.UUID
+	// Project properties (conventions §15); nil leaves them unset.
+	Kind       *string
+	TaskStatus *string
+	TargetDate *string
 }
 
 // Create makes a page. With a client-supplied id the call is idempotent: repeating it as the same
@@ -118,6 +122,19 @@ func (s *Service) Create(ctx context.Context, userID, workspaceID uuid.UUID, in 
 		if err := validate.ShortString("icon", *in.Icon, 64); err != nil {
 			return gen.PageSummary{}, false, err
 		}
+	}
+	if err := checkKind(in.Kind); err != nil {
+		return gen.PageSummary{}, false, err
+	}
+	if err := checkTaskStatus(in.TaskStatus); err != nil {
+		return gen.PageSummary{}, false, err
+	}
+	targetDate, err := parseTargetDate(in.TargetDate)
+	if err != nil {
+		return gen.PageSummary{}, false, err
+	}
+	if in.Kind != nil && in.TaskStatus != nil {
+		return gen.PageSummary{}, false, errKindAndTask
 	}
 	visibility := visibilityWorkspace
 	if in.Visibility != nil {
@@ -164,6 +181,7 @@ func (s *Service) Create(ctx context.Context, userID, workspaceID uuid.UUID, in 
 		return q.InsertPage(ctx, sqlcgen.InsertPageParams{
 			ID: id, WorkspaceID: workspaceID, ParentID: in.ParentID, Title: in.Title, Icon: in.Icon,
 			Position: position, Visibility: visibility, CreatedBy: userID,
+			Kind: in.Kind, TaskStatus: in.TaskStatus, TargetDate: targetDate,
 		})
 	})
 	if err != nil {
@@ -250,16 +268,22 @@ func (s *Service) Get(ctx context.Context, userID, pageID uuid.UUID) (gen.PageDe
 }
 
 // UpdateInput is the body of PATCH /pages/{id}; Set* flags mark fields that were present (so an
-// explicit null can clear icon/cover).
+// explicit null can clear icon/cover and the project properties).
 type UpdateInput struct {
-	Title    *string
-	SetIcon  bool
-	Icon     *string
-	SetCover bool
-	Cover    *string
+	Title         *string
+	SetIcon       bool
+	Icon          *string
+	SetCover      bool
+	Cover         *string
+	SetKind       bool
+	Kind          *string
+	SetTaskStatus bool
+	TaskStatus    *string
+	SetTargetDate bool
+	TargetDate    *string // YYYY-MM-DD
 }
 
-// Update changes title/icon/cover (needs edit).
+// Update changes title/icon/cover and the project properties (needs edit).
 func (s *Service) Update(ctx context.Context, userID, pageID uuid.UUID, in UpdateInput) (gen.PageSummary, error) {
 	if in.Title != nil {
 		if err := validate.Title("title", *in.Title); err != nil {
@@ -276,16 +300,31 @@ func (s *Service) Update(ctx context.Context, userID, pageID uuid.UUID, in Updat
 			return gen.PageSummary{}, err
 		}
 	}
+	if err := checkKind(in.Kind); err != nil {
+		return gen.PageSummary{}, err
+	}
+	if err := checkTaskStatus(in.TaskStatus); err != nil {
+		return gen.PageSummary{}, err
+	}
+	targetDate, err := parseTargetDate(in.TargetDate)
+	if err != nil {
+		return gen.PageSummary{}, err
+	}
 	if _, err := perm.Require(ctx, s.q, userID, pageID, perm.Edit); err != nil {
 		return gen.PageSummary{}, err
 	}
-	if in.Title == nil && !in.SetIcon && !in.SetCover {
+	if in.Title == nil && !in.SetIcon && !in.SetCover && !in.SetKind && !in.SetTaskStatus && !in.SetTargetDate {
 		return summaryFor(ctx, s.q, userID, pageID)
 	}
 	row, err := s.q.UpdatePageMeta(ctx, sqlcgen.UpdatePageMetaParams{
-		ID: pageID, Title: in.Title, SetIcon: in.SetIcon, Icon: in.Icon, SetCover: in.SetCover, Cover: in.Cover, EditorID: &userID,
+		ID: pageID, Title: in.Title, SetIcon: in.SetIcon, Icon: in.Icon, SetCover: in.SetCover, Cover: in.Cover,
+		SetKind: in.SetKind, Kind: in.Kind, SetTaskStatus: in.SetTaskStatus, TaskStatus: in.TaskStatus,
+		SetTargetDate: in.SetTargetDate, TargetDate: targetDate, EditorID: &userID,
 	})
 	if err != nil {
+		if isKindAndTask(err) {
+			return gen.PageSummary{}, errKindAndTask
+		}
 		return gen.PageSummary{}, fmt.Errorf("update page: %w", err)
 	}
 	s.publish(events.PageUpdated, row, userID)

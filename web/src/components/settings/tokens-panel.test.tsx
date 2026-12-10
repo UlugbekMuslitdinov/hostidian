@@ -58,6 +58,9 @@ describe("TokensPanel", () => {
     renderWithApp(<TokensPanel />);
     expect(await screen.findByText("No access tokens yet")).toBeInTheDocument();
     expect(screen.getByText("What can agents do?")).toBeInTheDocument();
+    // ChatGPT connects over OAuth: the panel shows the absolute MCP URL to paste, no token needed.
+    expect(screen.getByText("Connect ChatGPT")).toBeInTheDocument();
+    expect(screen.getByText(`${window.location.origin}/api/mcp`)).toBeInTheDocument();
     expect(screen.getByText(/Treat tokens like passwords/)).toBeInTheDocument();
   });
 

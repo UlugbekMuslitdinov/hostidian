@@ -449,7 +449,7 @@ func TestMCPToolsEndToEnd(t *testing.T) {
 	for _, tool := range tools.Tools {
 		byName[tool.Name] = tool
 	}
-	wantTools := []string{"list_workspaces", "search_pages", "list_pages", "get_page", "get_backlinks", "list_comments",
+	wantTools := []string{"list_workspaces", "search_pages", "list_pages", "get_page", "get_backlinks", "list_comments", "list_projects",
 		"create_page", "update_page", "edit_page_content", "move_page", "archive_page", "add_comment"}
 	if len(byName) != len(wantTools) {
 		t.Fatalf("tools = %d, want %d", len(byName), len(wantTools))
@@ -459,7 +459,7 @@ func TestMCPToolsEndToEnd(t *testing.T) {
 		if tool == nil || tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || tool.Annotations.OpenWorldHint == nil {
 			t.Fatalf("tool %s missing or without annotations: %+v", name, tool)
 		}
-		readOnly := map[string]bool{"list_workspaces": true, "search_pages": true, "list_pages": true, "get_page": true, "get_backlinks": true, "list_comments": true}[name]
+		readOnly := map[string]bool{"list_workspaces": true, "search_pages": true, "list_pages": true, "get_page": true, "get_backlinks": true, "list_comments": true, "list_projects": true}[name]
 		if tool.Annotations.ReadOnlyHint != readOnly || (readOnly && *tool.Annotations.DestructiveHint) {
 			t.Fatalf("tool %s read-only hint = %v", name, tool.Annotations.ReadOnlyHint)
 		}

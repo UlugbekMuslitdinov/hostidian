@@ -5,8 +5,10 @@ SELECT * FROM pages WHERE id = @id;
 SELECT * FROM pages WHERE id = @id FOR UPDATE;
 
 -- name: InsertPage :one
-INSERT INTO pages (id, workspace_id, parent_id, title, icon, position, visibility, created_by, last_edited_by)
-VALUES (@id, @workspace_id, sqlc.narg('parent_id'), @title, sqlc.narg('icon'), @position, @visibility, @created_by, @created_by)
+INSERT INTO pages (id, workspace_id, parent_id, title, icon, position, visibility, created_by, last_edited_by,
+                   kind, task_status, target_date)
+VALUES (@id, @workspace_id, sqlc.narg('parent_id'), @title, sqlc.narg('icon'), @position, @visibility, @created_by, @created_by,
+        sqlc.narg('kind'), sqlc.narg('task_status'), sqlc.narg('target_date'))
 RETURNING *;
 
 -- ---------------------------------------------------------------- sibling ordering
@@ -138,6 +140,9 @@ UPDATE pages SET
     title          = COALESCE(sqlc.narg('title'), title),
     icon           = CASE WHEN @set_icon::boolean THEN sqlc.narg('icon') ELSE icon END,
     cover          = CASE WHEN @set_cover::boolean THEN sqlc.narg('cover') ELSE cover END,
+    kind           = CASE WHEN @set_kind::boolean THEN sqlc.narg('kind') ELSE kind END,
+    task_status    = CASE WHEN @set_task_status::boolean THEN sqlc.narg('task_status') ELSE task_status END,
+    target_date    = CASE WHEN @set_target_date::boolean THEN sqlc.narg('target_date')::date ELSE target_date END,
     last_edited_by = @editor_id,
     updated_at     = now()
 WHERE id = @id
@@ -241,7 +246,8 @@ WITH m AS (
     FROM unnest(@old_ids::uuid[]) WITH ORDINALITY AS o(old_id, n)
     JOIN unnest(@new_ids::uuid[]) WITH ORDINALITY AS nw(new_id, n) ON o.n = nw.n
 )
-INSERT INTO pages (id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by)
+INSERT INTO pages (id, workspace_id, parent_id, title, icon, cover, position, visibility, created_by, last_edited_by,
+                   kind, task_status, target_date)
 SELECT m.new_id,
        p.workspace_id,
        CASE WHEN p.id = @root_old_id::uuid THEN sqlc.narg('root_parent_id')::uuid ELSE pm.new_id END,
@@ -251,7 +257,10 @@ SELECT m.new_id,
        CASE WHEN p.id = @root_old_id::uuid THEN @root_position::text ELSE p.position END,
        CASE WHEN p.id = @root_old_id::uuid THEN @root_visibility::text ELSE 'workspace' END,
        @actor_id::uuid,
-       @actor_id::uuid
+       @actor_id::uuid,
+       p.kind,
+       p.task_status,
+       p.target_date
 FROM m
 JOIN pages p ON p.id = m.old_id
 LEFT JOIN m pm ON pm.old_id = p.parent_id;

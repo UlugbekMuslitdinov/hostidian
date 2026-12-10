@@ -37,6 +37,15 @@ export const sessionsOptions = () =>
     queryFn: ({ signal }) => unwrap(api.GET("/auth/sessions", { signal })),
   });
 
+// ------------------------------------------------------------------ projects (all workspaces)
+
+export const projectsOptions = () =>
+  queryOptions({
+    queryKey: qk.projects(),
+    queryFn: ({ signal }) => unwrap(api.GET("/projects", { signal })),
+    staleTime: 30_000,
+  });
+
 // ------------------------------------------------------------------ workspace data
 
 export const pagesOptions = (workspaceId: string) =>
